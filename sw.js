@@ -1,5 +1,5 @@
 // Change ce numéro de version pour forcer le rechargement des fichiers (surtout sur iOS)
-const V = "bde-v9";
+const V = "bde-v11";
 const SHELL = ["./", "./index.html", "./style.css", "./app.js", "./calc.js", "./store.js", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", e => {

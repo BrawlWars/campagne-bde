@@ -88,12 +88,20 @@ export function freebets(entries, today = day()) {
 export const STEPS = [["todo", "À ouvrir", "att"], ["open", "Compte ouvert", "att"], ["cond", "Conditions remplies", "val"], ["paid", "Prime versée", "val"], ["done", "Reversée à la liste", "recu"]];
 export const stepOf = e => e.step || { att: "open", val: "cond", recu: "done" }[e.st] || "open";
 
+/* ---------- virements de paris importés du relevé (k "adv"), tant qu'ils ne sont pas rattachés à un joueur ---------- */
+export function loose(entries) {
+  const used = new Set();
+  for (const e of entries) if (e.k === "op") for (const s of filled(e)) { if (s.av && s.advId) used.add(s.advId); if (+s.bk && s.retId) used.add(s.retId); }
+  return entries.filter(e => e.k === "adv" && !used.has(e.id)).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+}
+
 /* ---------- caisse ---------- */
 export function ledger(S) {
-  const out = [], add = (d, v, t, who, src) => { if (v) out.push({ d: d || "", v: r2(v), t, who: who || "", src }); };
+  const free = new Set(loose(S.entries).map(e => e.id)), out = [], add = (d, v, t, who, src) => { if (v) out.push({ d: d || "", v: r2(v), t, who: who || "", src }); };
   for (const e of S.entries) {
     if (e.k === "cfg") add(e.opend, +e.open, "Solde de départ", "", "open");
     else if (e.k === "mv") add(e.d, +e.v, e.n || "Mouvement", e.m, "mv");
+    else if (e.k === "adv") { if (free.has(e.id)) add(e.d, +e.v, e.v < 0 ? "Virement paris à rattacher" : "Retour de paris à rattacher", e.m, "bet"); }
     else if (e.k === "debt") { if (e.ok) add(e.okd || e.d, +e.v, "Réglé : " + (e.n || "dette"), e.m, "debt"); }
     else if (e.k === "op") for (const s of filled(e)) {
       if (s.av) add(s.avd || e.d, -cost(e, s), "Avance " + e.p, s.m, "bet");
