@@ -274,7 +274,7 @@ function todos() {
   const fg = {}; for (const f of C.freebets(S.entries, t)) if (f.exp && f.exp <= soon) (fg[f.p + f.exp] ||= []).push(f);
   for (const L of Object.values(fg)) push(L[0].exp, `${eur(L.reduce((a, f) => a + f.v, 0))} de freebets ${L[0].p} ${L[0].late ? "expirés" : "à utiliser"}`, uniq(L.map(f => f.m)).join(", "), "go:paris:freebets", L[0].late ? "bad" : "warn", fd(L[0].exp));
   for (const b of banks()) if (b.dl && b.dl <= soon && !["cond", "paid", "done"].includes(C.stepOf(b))) push(b.dl, `Conditions ${b.p} à remplir`, b.m + (b.n ? " : " + b.n : ""), `bank:${b.id}`, b.dl < t ? "bad" : "warn", fd(b.dl));
-  const lo = C.loose(S.entries); if (lo.length) push("1", `${lo.length} virement(s) de paris à rattacher`, `${eur(Math.abs(C.total(lo)))} sans joueur ni opération. Crée l'opération, puis « Rattacher les virements ».`, "go:paris", "warn");
+  const lo = C.loose(S.entries); if (lo.length) push("1", `${lo.length} virement(s) de paris à rattacher`, `${eur(Math.abs(C.total(lo)))} sans joueur ni opération. Indique à qui ils ont été versés et pour quel pari.`, "go:paris", "warn");
   const u = S.purchases.filter(p => !p.pay).length; if (u) push("8", `${u} achat(s) sans mode de paiement`, "Tant que ce n'est pas précisé, ils ne comptent ni dans la caisse ni dans les dettes.", "go:caisse:achats", "warn");
   return T.sort((a, b) => a.d < b.d ? -1 : 1);
 }
@@ -325,13 +325,33 @@ P.paris = () => {
   }
   const O = ops(), line = o => { const s = C.opState(o), [l, c] = STAGE[s.stage]; return `<button class="li" data-a="op:${o.id}"><span class="g"><b>${esc(o.t1)} et ${esc(o.t2)}</b><small>${esc(plats(o))}, ${esc(o.m || "sans groupe")}, ${BT[o.bt].toLowerCase()}, ${fdt(o.dt)}</small></span>${tag(l, c)}${C.resK(o) !== null ? sg(s.net) : `<span class="v">${eur(C.filled(o).reduce((a, x) => a + C.cost(o, x), 0))}</span>`}</button>`; };
   const lo = C.loose(S.entries), A = O.filter(o => C.opState(o).stage !== "done"), Z = O.filter(o => C.opState(o).stage === "done");
-  return H + sec("En cours", A.length ? A.map(line).join("") : none("Aucune opération en cours.")) + (Z.length ? sec("Clôturées", Z.map(line).join("")) : "") + (lo.length ? sec("Virements à rattacher", lo.map(e => `<div class="li"><span class="g"><b>${fd(e.d)}</b><small>${esc(e.m || "joueur non précisé")}${e.n ? ", " + esc(e.n) : ""}</small></span>${sg(e.v)}</div>`).join("")) : "");
+  return H + sec("En cours", A.length ? A.map(line).join("") : none("Aucune opération en cours.")) + (lo.length ? sec(`Virements à rattacher (${lo.length})`, advList(lo)) : "") + (Z.length ? sec("Clôturées", Z.map(line).join("")) : "");
 };
+/* Virements importés : à qui l'argent est parti (to), et pour quel pari. Le destinataire peut être différent du joueur. */
+function advSlots(v) {
+  return ops().filter(o => o.res !== "void").flatMap(o => C.filled(o).filter(s => v < 0 ? C.cost(o, s) && !(s.av && s.advId) : C.resK(o) !== null && C.slotState(o, s).due > 0 && !(+s.bk && s.retId)).map(s => [`${o.id}:${s.k}`, `${s.m}, ${C.platOf(o, s)}, ${C.comb(s.c)} (${o.t1} et ${o.t2})`]));
+}
+function advList(L) {
+  const out = advSlots(-1), back = advSlots(1), P = players();
+  return `<p class="mut" style="padding:10px 0">« Versé à » : la personne qui a reçu l'argent. « Pour » : le pari ou le joueur concerné. Choisir un pari rattache le virement et le retire de cette liste.</p><datalist id="ppl">${opt(people())}</datalist>` + L.map(e => {
+    const sl = e.v < 0 ? out : back;
+    return `<div class="av"><span><b>${fd(e.d)}</b> ${sg(e.v)}</span><label>${e.v < 0 ? "Versé à" : "Reçu de"}<input data-to="${e.id}" list="ppl" value="${esc(e.to)}" placeholder="Nom" autocomplete="off"></label><label>Pour<select data-for="${e.id}"><option value="">Choisir…</option>${sl.length ? `<optgroup label="Un pari">${opt(sl)}</optgroup>` : ""}<optgroup label="Un joueur, sans pari pour l'instant">${opt(uniq([...P, e.m]).map(n => ["m:" + n, n]), e.m ? "m:" + e.m : "")}</optgroup></select></label></div>`;
+  }).join("");
+}
+/* Rattache un virement à un pari précis, même si le montant diffère de la mise prévue */
+function attach(e, id, k) {
+  const o = op(id), s = C.slotAt(o, k), p = `slots.${k}.`, v = Math.abs(e.v);
+  patchOp(o, e.v < 0 ? { [p + "av"]: true, [p + "avd"]: e.d, [p + "advId"]: e.id, [p + "ava"]: Math.abs(v - C.cost(o, s)) < .005 ? null : v, [p + "to"]: e.to && C.key(e.to) !== C.key(s.m) ? e.to : "", [p + "nw"]: false } : { [p + "bk"]: v, [p + "bkd"]: e.d, [p + "retId"]: e.id });
+  toast(`Rattaché à ${s.m}`);
+}
+function fTo(o, s) {
+  form(`Avance de ${s.m}`, [{ id: "to", l: "Versée à", v: s.to || s.m, list: people(), h: "La personne qui a reçu l'argent, si ce n'est pas le joueur." }], x => { tog(o.id, s.k, { to: C.key(x.to) === C.key(s.m) ? "" : x.to }); });
+}
 /* Associe les virements importés aux joueurs : même montant, et même prénom si le virement en porte un */
 function links(o) {
   const L = C.loose(S.entries), d = {}, settled = C.resK(o) !== null, take = (v, m) => { const ok = e => Math.abs(e.v - v) < .005, i = [L.findIndex(e => ok(e) && e.m && C.key(e.m) === C.key(m)), L.findIndex(e => ok(e) && !e.m)].find(x => x >= 0); return i == null ? null : L.splice(i, 1)[0]; };
   for (const s of C.filled(o)) {
-    const c = s.av ? C.sentOf(o, s) : C.cost(o, s), a = c && !(s.av && s.advId) && take(-c, s.m); if (a) Object.assign(d, { [`slots.${s.k}.av`]: true, [`slots.${s.k}.avd`]: a.d, [`slots.${s.k}.advId`]: a.id });
+    const c = s.av ? C.sentOf(o, s) : C.cost(o, s), a = c && !(s.av && s.advId) && take(-c, s.m); if (a) Object.assign(d, { [`slots.${s.k}.av`]: true, [`slots.${s.k}.avd`]: a.d, [`slots.${s.k}.advId`]: a.id, ...(a.to && C.key(a.to) !== C.key(s.m) ? { [`slots.${s.k}.to`]: a.to } : {}) });
     const z = +s.bk || C.slotState(o, s).due, b = settled && (s.av || a) && z > 0 && !(+s.bk && s.retId) && take(z, s.m); if (b) Object.assign(d, { [`slots.${s.k}.bk`]: b.v, [`slots.${s.k}.bkd`]: b.d, [`slots.${s.k}.retId`]: b.id });
   }
   return d;
@@ -343,7 +363,7 @@ function askAdv(o, keys, go) {
   const d = links(o), K = keys.filter(k => d[`slots.${k}.advId`]); if (!K.length) return go({});
   dlg(`<h2>Virements déjà importés ?</h2><p>${K.length} virement(s) du même montant, venus de Sumeria, attendent encore un joueur. Est-ce que ce sont ceux-là ?</p>`, `<button class="b" id="an">Non, nouveaux virements</button><button class="b pri" id="ay">Oui, ce sont eux</button>`);
   $("#an").onclick = () => { $("#dlg").close(); go({ nw: true }); };
-  $("#ay").onclick = () => { $("#dlg").close(); const p = {}; for (const f in d) if (keys.includes(+f.split(".")[1]) && /\.(av|avd|advId)$/.test(f)) p[f] = d[f]; for (const s of C.filled(o)) if (keys.includes(s.k) && !s.av && !d[`slots.${s.k}.advId`] && C.cost(o, s)) { p[`slots.${s.k}.av`] = true; p[`slots.${s.k}.avd`] = C.day(); } patchOp(o, p); toast("Virements rattachés"); };
+  $("#ay").onclick = () => { $("#dlg").close(); const p = {}; for (const f in d) if (keys.includes(+f.split(".")[1]) && /\.(av|avd|advId|to)$/.test(f)) p[f] = d[f]; for (const s of C.filled(o)) if (keys.includes(s.k) && !s.av && !d[`slots.${s.k}.advId`] && C.cost(o, s)) { p[`slots.${s.k}.av`] = true; p[`slots.${s.k}.avd`] = C.day(); } patchOp(o, p); toast("Virements rattachés"); };
 }
 function opView(o) {
   const r = C.resK(o), s = C.opState(o), F = C.forecast(o, conv()), [l, c] = STAGE[s.stage], A = C.slotsOf(o), [h1, h2] = [o.o1, o.o2];
@@ -358,7 +378,7 @@ function opView(o) {
     sec("Résultat", `<div class="fs"><label>${esc(o.t1)}<select id="r1">${opt([["0", "1"], ["1", "N"], ["2", "2"]], Array.isArray(o.res) ? o.res[0] : "", "Choisir…")}</select></label><label>${esc(o.t2)}<select id="r2">${opt([["0", "1"], ["1", "N"], ["2", "2"]], Array.isArray(o.res) ? o.res[1] : "", "Choisir…")}</select></label></div><div class="acts">${btn("res:" + o.id, "Valider le résultat", "pri")}${r === null ? btn("void:" + o.id, "Opération annulée") : btn("unres:" + o.id, "Effacer le résultat")}</div>${o.res === "void" ? `<p class="note">Opération annulée : les mises sont à récupérer.</p>` : ""}`) +
     sec("Suivi par joueur", A.filter(x => x.m && x.s).map(x => {
       const z = C.slotState(o, x), b = Math.abs(z.debt) < .005, ck = (a, t, on, dis) => `<button class="ck ${on ? "on" : ""}" data-a="${a}:${o.id}:${x.k}" aria-pressed="${!!on}"${dis ? " disabled" : ""}>${t}</button>`;
-      return `<div class="li"><span class="g"><b>${esc(x.m)}</b>${x.err ? " " + tag("Erreur", "bad") : ""}<small>${esc(C.platOf(o, x))}, ${C.comb(x.c)}, ${eur(x.s)}${C.term(o, x).bt === "freebet" ? " de freebet" : ""}${r !== null && z.due > 0 ? `, à rendre ${eur(z.due)}` : ""}${z.fb ? `, gagne ${eur(z.fb)} de freebets` : ""}</small></span><span class="steps">${C.cost(o, x) ? ck("av", "Avancé", x.av) : ""}${ck("pl", "Placé", x.pl)}${x.c < 0 && r !== null ? ck("won", x.w ? "Gagné" : "Perdu", x.w) : ""}${r !== null && (z.due > 0 || +x.bk) ? ck("bk", b ? "Rendu" : "À rendre", b) : ""}${r === null ? `<button class="b sm" data-a="oops:${o.id}:${x.k}">Erreur ?</button>` : ""}</span></div>`;
+      return `<div class="li"><span class="g"><b>${esc(x.m)}</b>${x.err ? " " + tag("Erreur", "bad") : ""}<small>${esc(C.platOf(o, x))}, ${C.comb(x.c)}, ${eur(x.s)}${C.term(o, x).bt === "freebet" ? " de freebet" : ""}${r !== null && z.due > 0 ? `, à rendre ${eur(z.due)}` : ""}${z.fb ? `, gagne ${eur(z.fb)} de freebets` : ""}${x.av && x.to ? `<br>Avance versée à ${esc(x.to)}` : ""}</small></span><span class="steps">${C.cost(o, x) ? ck("av", "Avancé", x.av) : ""}${ck("pl", "Placé", x.pl)}${x.c < 0 && r !== null ? ck("won", x.w ? "Gagné" : "Perdu", x.w) : ""}${r !== null && (z.due > 0 || +x.bk) ? ck("bk", b ? "Rendu" : "À rendre", b) : ""}${x.av && C.cost(o, x) ? `<button class="b sm" data-a="to:${o.id}:${x.k}">Versé à</button>` : ""}${r === null ? `<button class="b sm" data-a="oops:${o.id}:${x.k}">Erreur ?</button>` : ""}</span></div>`;
     }).join("") || none("Aucun joueur."), `<span class="acts">${Object.keys(links(o)).length ? btn("link:" + o.id, "Rattacher les virements", "sm pri") : ""}${A.some(x => x.m && C.cost(o, x)) ? btn("allav:" + o.id, "Tout avancé", "sm") : ""}${btn("allpl:" + o.id, "Tout placé", "sm")}${r !== null ? btn("allbk:" + o.id, "Tout rendu", "sm") : ""}</span>`);
 }
 
@@ -494,13 +514,14 @@ const A = {
   op(id) { page = "paris"; openOp = id; ed = null; render(true); scrollTo(0, 0); }, back() { openOp = null; render(true); }, newop: () => openEditor(), edop: id => openEditor(op(id)),
   dup(id) { const o = structuredClone(op(id)); for (const k of ["id", "res", "resd", "ts", "by", "d", "amt", "st"]) delete o[k]; for (const k in o.slots) o.slots[k] = { m: o.slots[k].m, s: o.slots[k].s, ...(o.slots[k].p ? { p: o.slots[k].p } : {}), ...(+k > 8 ? { c: o.slots[k].c } : {}) }; o.dt = ""; openEditor(o); },
   delop(id) { openOp = null; del("entries", id); },
-  av: (id, k) => { const o = op(id), s = C.slotAt(o, k), go = x => tog(id, k, { av: !s.av, avd: C.day(), ava: null, advId: null, nw: false, ...x }); s.av ? go({}) : askAdv(o, [+k], go); }, pl: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { pl: !s.pl }); },
+  av: (id, k) => { const o = op(id), s = C.slotAt(o, k), go = x => tog(id, k, { av: !s.av, avd: C.day(), ava: null, advId: null, nw: false, ...(s.av ? { to: "" } : {}), ...x }); s.av ? go({}) : askAdv(o, [+k], go); }, pl: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { pl: !s.pl }); },
   bk(id, k) { const o = op(id), s = C.slotAt(o, k); if (Math.abs(C.slotState(o, s).debt) < .005) return tog(id, k, { bk: 0 }); const due = C.slotState(o, s).due; form("Retour de " + s.m, [{ id: "v", l: "Montant rendu au total (€)", type: "num", v: due, req: 1, h: "Attendu : " + eur(due) }], x => tog(id, k, { bk: x.v, bkd: C.day() })); },
   allav: id => { const o = op(id); askAdv(o, C.filled(o).filter(s => !s.av).map(s => s.k), x => allSlots(id, s => s.av ? null : { av: true, avd: C.day(), ...x })); }, allpl: id => allSlots(id, s => s.pl ? null : { pl: true }), allbk: id => allSlots(id, giveBack),
   res(id) { const a = $("#r1").value, b = $("#r2").value, o = op(id); if (a === "" || b === "") return toast("Choisis le résultat des deux matchs"); const np = C.filled(o).filter(s => !s.pl); patchOp(o, { res: [+a, +b], resd: C.day() }); if (np.length) toast(`${np.length} pari(s) non placé(s), comptés sans mise`); },
   link: id => { const d = links(op(id)); patchOp(op(id), d); toast("Virements rattachés"); },
   void: id => patchOp(op(id), { res: "void", resd: C.day() }), unres: id => patchOp(op(id), { res: null }),
   msg(id) { const o = op(id), n = v => String(v).replace(".", ","); const F = C.filled(o), U = F.filter(s => !s.pl), Q = U.length ? U : F; copy(`${uniq(Q.map(s => C.platOf(o, s))).join(", ")}, ${fdt(o.dt)}\n${o.t1} + ${o.t2}\nPari combiné, à placer avant le coup d'envoi :\n\n` + Q.map(s => `${s.m}, sur ${C.platOf(o, s)}${C.term(o, s).bt === "freebet" ? " (freebet)" : ""} : ${s.c < 0 ? "autre pari" : `${C.L3[s.i]} (${o.t1}) et ${C.L3[s.j]} (${o.t2})`}, ${eur(s.s)}, cote ${n(s.o)}`).join("\n") + "\n\nSi la cote a bougé, préviens avant de valider."); },
+  to: (id, k) => fTo(op(id), C.slotAt(op(id), k)),
   won: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { w: !s.w }); },
   cover: (id, c) => fCover(op(id), +c), oops: (id, k) => fOops(op(id), C.slotAt(op(id), k)),
   edx() { openOp = ed.id || null; ed = null; render(true); },
@@ -538,6 +559,8 @@ document.addEventListener("click", ev => { const b = ev.target.closest("[data-a]
 document.addEventListener("input", ev => { if (imp) { if (ev.target.id === "it") calcImp(); const [f, id] = (ev.target.dataset.i || "").split(":"), l = id && imp.L.find(x => x.id === id); if (l) { l[f] = ev.target.value; if (f === "kind") { l.x = ""; $("#x" + id).innerHTML = xSel(l); calcImp(); } } } const i = ev.target.dataset.e; if (i && ed) { edSet(i, ev.target.value); calcEd(); } });
 document.addEventListener("change", ev => {
   const t = ev.target;
+  if (t.dataset.to) patch("entries", t.dataset.to, { to: t.value.trim() });
+  if (t.dataset.for) { const e = en(t.dataset.for), [a, ...b] = t.value.split(":"), to = $(`[data-to="${e.id}"]`)?.value.trim() || e.to || ""; if (a === "m" || !a) patch("entries", e.id, { m: b.join(":") }); else attach({ ...e, to }, a, b[0]); }
   if (t.dataset.acc) run(store.merge("members", t.dataset.acc, { acc: { [t.dataset.p]: t.value } }));
   if (t.id === "eg" && ed) { const g = en(t.value); ed.m = g?.n || ""; if (g) { for (const k in ed.slots) if (+k > 8) delete ed.slots[k]; const x = extraC(Math.max(0, g.ms.length - 9)); for (let k = 0; k < Math.max(9, g.ms.length); k++) ed.slots[k] = { ...(k < 9 ? ed.slots[k] : { c: x[k - 9] }), m: g.ms[k] || "", p: bestP(g.ms[k]) }; } render(true); }
   if (ed && t.dataset.r != null) { if (t.dataset.e === "p" && !ed.id) Object.assign(ed, offerOf(ed.p)); const f = t.dataset.e, q = f.match(/^slots\.(\d+)\.m$/); if (q) ed.slots[q[1]].p = bestP(t.value); render(true); $(`[data-e="${f}"]`)?.focus({ preventScroll: true }); }
