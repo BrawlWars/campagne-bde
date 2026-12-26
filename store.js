@@ -81,7 +81,7 @@ function demoData() {
   const P = (o, i) => ({ id: "p" + i, ts: i, ...o });
   return {
     entries: e, banks: [], platforms: [], categories: [], buyTypes: [{ id: "b1", name: "Snacks" }, { id: "b2", name: "Goodies" }],
-    members: N.map((name, i) => ({ id: "m" + i, name, acc: { Winamax: "ok", Betclic: i < 10 ? "ok" : "open", Unibet: i > 2 ? "ok" : "" } })),
+    members: N.map((name, i) => ({ id: "m" + i, name, acc: { Winamax: "ok", Betclic: i < 10 ? "ok" : "open", Unibet: i > 2 ? "ok" : "can", PokerStars: i % 4 ? "can" : "used", PMU: i % 3 ? "can" : "used" } })),
     purchases: [P({ m: "Hugo", t: "Snacks", q: 12, amt: 64.3, d: d(-14), pay: "caisse" }, 1), P({ m: "Chloé", t: "Goodies", q: 50, amt: 135, d: d(-10), pay: "perso", n: "Autocollants" }, 2), P({ m: "Louis", t: "Alcool", q: 6, amt: 72, d: d(-6) }, 3)]
   };
 }
