@@ -217,8 +217,17 @@ function importer() {
     <div class="fs"><label>Solde affiché dans Sumeria (€)<input id="it" inputmode="decimal" value="${esc(String(imp.target).replace(".", ","))}"></label></div><div class="sum" id="is"></div><div id="iw"></div>` +
     (F.length ? sec(`À vérifier (${F.length})`, F.map(row).join("")) : "") + G.map(([t, L]) => `<details><summary>${t} (${L.length}) ${sg(L.reduce((a, l) => a + l.v, 0))}</summary>${L.map(row).join("")}</details>`).join("");
 }
+/* Lignes « Virement de paris » qui correspondent à une avance ou un retour déjà coché à la main (même montant, à 7 jours près) */
+function already() {
+  const near = (a, b) => Math.abs(new Date(a) - new Date(b)) <= 7 * 864e5, used = new Set(), out = [];
+  for (const l of imp.L.filter(l => l.kind === "adv")) for (const o of ops()) {
+    const s = C.filled(o).find(s => !used.has(o.id + s.k + (l.v < 0)) && (l.v < 0 ? s.av && !s.advId && Math.abs(C.sentOf(o, s) + l.v) < .005 && near(s.avd || o.d, l.day) : +s.bk && !s.retId && Math.abs(s.bk - l.v) < .005 && near(s.bkd || o.d, l.day)));
+    if (s) { used.add(o.id + s.k + (l.v < 0)); out.push({ l, o, d: l.v < 0 ? { [`slots.${s.k}.advId`]: l.id, [`slots.${s.k}.avd`]: l.day } : { [`slots.${s.k}.retId`]: l.id, [`slots.${s.k}.bkd`]: l.day } }); break; }
+  }
+  return out;
+}
 function calcImp() {
-  const open = imp.cfg ? (imp.cfg.open || 0) - (+cfg().open || 0) : 0, on = imp.L.filter(l => l.kind !== "skip"), after = C.r2(C.total(C.ledger(S)) + open + on.reduce((a, l) => a + l.v, 0)), T = C.num($("#it").value), gap = isNaN(T) ? null : C.r2(T - after);
+  const open = imp.cfg ? (imp.cfg.open || 0) - (+cfg().open || 0) : 0, on = imp.L.filter(l => l.kind !== "skip"), after = C.r2(C.total(C.ledger(S)) + open + on.reduce((a, l) => a + l.v, 0) - already().reduce((a, x) => a + x.l.v, 0)), T = C.num($("#it").value), gap = isNaN(T) ? null : C.r2(T - after);
   $("#is").innerHTML = `<div><small>Caisse après import</small><b>${eur(after)}</b></div>${gap === null ? "" : `<div><small>Écart avec Sumeria</small><b>${sg(gap)}</b></div>`}`; imp.fix = null;
   let w = gap === null ? `<p class="note">Entre le solde affiché dans Sumeria pour vérifier que rien ne manque.</p>` : Math.abs(gap) < .005 ? `<p class="note" style="color:var(--ok);font-weight:600">La caisse correspond au centime près.</p>` : "";
   if (gap && !w) {
@@ -230,14 +239,14 @@ function calcImp() {
 }
 async function saveImp() {
   const miss = imp.L.filter(l => xOpts(l) && !l.x); if (miss.length) return toast(`${miss.length} ligne(s) sans détail choisi, ex. « ${miss[0].t} »`);
-  const I = imp, old = cfg(), ts = Date.now(), jobs = I.L.map((l, i) => {
+  const I = imp, M = already(), old = cfg(), ts = Date.now(), jobs = I.L.map((l, i) => {
     const b = { d: l.day, m: l.m.trim(), n: l.n || l.t, by: me, ts: new Date(l.d).getTime() || ts + i }, a = Math.abs(l.v), who = b.m || "À préciser";
     if (l.kind === "buy") return ["purchases", l.id, l.v < 0 ? { ...b, m: who, t: l.x, q: 1, amt: a, pay: "caisse", remb: false } : { ...b, m: who, t: l.x, q: 1, amt: -a, pay: "caisse", remb: false }];
     return ["entries", l.id, l.kind === "rev" ? { ...b, m: who, c: "x:" + l.x, p: "", amt: l.v, st: "recu", recd: l.day } : l.kind === "bank" ? { ...b, m: who, c: "bank", p: l.x, amt: l.v, step: "done", st: "recu", recd: l.day } : { ...b, k: l.kind, v: l.v }];
   });
   if (I.cfg) { const { id, ...o } = old; jobs.push(["entries", "cfg", { ...o, ...I.cfg, k: "cfg", ts: 1, by: me }]); }
   imp = null; page = "pilotage";
-  try { await Promise.all(jobs.map(([c, id, d]) => store.put(c, id, d))); toast(`${I.L.length} ligne(s) importée(s)`); } catch (e) { fail(e); }
+  try { await Promise.all(jobs.map(([c, id, d]) => store.put(c, id, d))); const G = {}; M.forEach(x => Object.assign(G[x.o.id] ||= {}, x.d)); await Promise.all(Object.entries(G).map(([id, d]) => store.patch("entries", id, d))); toast(`${I.L.length} ligne(s) importée(s)`); } catch (e) { fail(e); }
   render(true); scrollTo(0, 0);
 }
 function exportCsv() {
@@ -252,6 +261,7 @@ function todos() {
   const T = [], t = C.day(), soon = C.addDays(t, 7), push = (d, txt, sub, a, c = "", h = "") => T.push({ d: d || "9", txt, sub, a, c, h });
   for (const o of ops()) {
     const f = C.filled(o), s = C.opState(o), lab = `${plats(o)}, ${o.m || "sans groupe"}`, go = `op:${o.id}`;
+    if (twice(o)) push("0", `${twice(o)} virement(s) comptés deux fois`, `${lab} : ouvre l'opération et clique sur « Corriger »`, go, "bad", "Solde faux");
     if (s.stage === "result") push("0", "Saisir le résultat", `${lab} : ${o.t1} et ${o.t2}`, go, "bad", "Résultat");
     if (s.stage === "prep") {
       const av = f.filter(x => C.cost(o, x) && !x.av && !x.pl), pl = f.filter(x => !x.pl);
@@ -321,10 +331,19 @@ P.paris = () => {
 function links(o) {
   const L = C.loose(S.entries), d = {}, settled = C.resK(o) !== null, take = (v, m) => { const ok = e => Math.abs(e.v - v) < .005, i = [L.findIndex(e => ok(e) && e.m && C.key(e.m) === C.key(m)), L.findIndex(e => ok(e) && !e.m)].find(x => x >= 0); return i == null ? null : L.splice(i, 1)[0]; };
   for (const s of C.filled(o)) {
-    const c = C.cost(o, s), a = c && !s.av && take(-c, s.m); if (a) Object.assign(d, { [`slots.${s.k}.av`]: true, [`slots.${s.k}.avd`]: a.d, [`slots.${s.k}.advId`]: a.id });
-    const z = C.slotState(o, s).due, b = settled && s.av && z > 0 && !+s.bk && take(z, s.m); if (b) Object.assign(d, { [`slots.${s.k}.bk`]: b.v, [`slots.${s.k}.bkd`]: b.d, [`slots.${s.k}.retId`]: b.id });
+    const c = s.av ? C.sentOf(o, s) : C.cost(o, s), a = c && !(s.av && s.advId) && take(-c, s.m); if (a) Object.assign(d, { [`slots.${s.k}.av`]: true, [`slots.${s.k}.avd`]: a.d, [`slots.${s.k}.advId`]: a.id });
+    const z = +s.bk || C.slotState(o, s).due, b = settled && (s.av || a) && z > 0 && !(+s.bk && s.retId) && take(z, s.m); if (b) Object.assign(d, { [`slots.${s.k}.bk`]: b.v, [`slots.${s.k}.bkd`]: b.d, [`slots.${s.k}.retId`]: b.id });
   }
   return d;
+}
+/* Avances ou retours cochés à la main alors que le même virement importé attend encore : l'argent est compté deux fois */
+const twice = o => { const d = links(o); return C.filled(o).filter(s => (s.av && !s.nw && d[`slots.${s.k}.advId`]) || (+s.bk && d[`slots.${s.k}.retId`])).length; };
+/* Avant de cocher « Avancé » : le virement est-il déjà sur le relevé importé ? */
+function askAdv(o, keys, go) {
+  const d = links(o), K = keys.filter(k => d[`slots.${k}.advId`]); if (!K.length) return go({});
+  dlg(`<h2>Virements déjà importés ?</h2><p>${K.length} virement(s) du même montant, venus de Sumeria, attendent encore un joueur. Est-ce que ce sont ceux-là ?</p>`, `<button class="b" id="an">Non, nouveaux virements</button><button class="b pri" id="ay">Oui, ce sont eux</button>`);
+  $("#an").onclick = () => { $("#dlg").close(); go({ nw: true }); };
+  $("#ay").onclick = () => { $("#dlg").close(); const p = {}; for (const f in d) if (keys.includes(+f.split(".")[1]) && /\.(av|avd|advId)$/.test(f)) p[f] = d[f]; for (const s of C.filled(o)) if (keys.includes(s.k) && !s.av && !d[`slots.${s.k}.advId`] && C.cost(o, s)) { p[`slots.${s.k}.av`] = true; p[`slots.${s.k}.avd`] = C.day(); } patchOp(o, p); toast("Virements rattachés"); };
 }
 function opView(o) {
   const r = C.resK(o), s = C.opState(o), F = C.forecast(o, conv()), [l, c] = STAGE[s.stage], A = C.slotsOf(o), [h1, h2] = [o.o1, o.o2];
@@ -333,6 +352,7 @@ function opView(o) {
   return `<button class="link" data-a="back">Toutes les opérations</button>` + hd(`${esc(o.t1)} et ${esc(o.t2)}`, btn("msg:" + o.id, "Copier les consignes") + (r === null ? btn("edop:" + o.id, "Modifier") : "") + btn("dup:" + o.id, "Dupliquer") + btn("delop:" + o.id, "Supprimer", "del")) +
     `<p>${esc(o.m || "Sans groupe")}, ${fdt(o.dt)} ${tag(l, c)} ${PL.map(p => tag(p + " : " + BT[T(p).bt].toLowerCase() + (T(p).bt === "refund" ? ` en ${T(p).rc === "cash" ? "cash" : "freebets"}, ${eur(T(p).rm)} max` : ""))).join(" ")}</p>
     <div class="sum">${r === null ? `<div><small>Argent engagé</small><b>${eur(F.out)}</b></div><div><small>Pire cas</small><b>${sg(F.min)}</b></div><div><small>Meilleur cas</small><b>${sg(F.max)}</b></div>` : `<div><small>Bilan en cash</small><b>${sg(s.net)}</b></div>${s.fb ? `<div><small>Freebets gagnés</small><b>${eur(s.fb)}</b></div>` : ""}<div><small>Reste à récupérer</small><b>${eur(A.reduce((a, x) => a + (x.m ? Math.max(0, C.slotState(o, x).debt) : 0), 0))}</b></div>`}</div>${r === null && fbx ? `<p class="mut">En cash seul : de ${eur(Math.min(...F.rows.map(x => x.cash)))} à ${eur(Math.max(...F.rows.map(x => x.cash)))}. Freebets comptés à ${Math.round(conv() * 100)} % de leur montant.</p>` : ""}` +
+    (twice(o) ? `<div class="note bad">${twice(o)} virement(s) semblent comptés deux fois : une fois ici, une fois dans le relevé importé. ${btn("link:" + o.id, "Corriger", "sm")}</div>` : "") +
     (r === null ? C.uncovered(o).map(c => `<div class="note bad">${C.comb(c)} n'est pas couverte : si elle sort, aucun joueur ne gagne. ${btn(`cover:${o.id}:${c}`, "Ajouter un remplaçant", "sm")}</div>`).join("") : "") +
     sec("Les 9 combinaisons", `<div class="grid"><div class="h"></div>${C.L3.map((x, j) => `<div class="h">${x}<small>${esc(o.t2)}<br>cote ${String(h2[j]).replace(".", ",")}</small></div>`).join("")}${C.L3.map((x, i) => `<div class="h rh">${x}<small>${esc(o.t1)}<br>${String(h1[i]).replace(".", ",")}</small></div>` + [0, 1, 2].map(j => cell(i * 3 + j)).join("")).join("")}</div>`) +
     sec("Résultat", `<div class="fs"><label>${esc(o.t1)}<select id="r1">${opt([["0", "1"], ["1", "N"], ["2", "2"]], Array.isArray(o.res) ? o.res[0] : "", "Choisir…")}</select></label><label>${esc(o.t2)}<select id="r2">${opt([["0", "1"], ["1", "N"], ["2", "2"]], Array.isArray(o.res) ? o.res[1] : "", "Choisir…")}</select></label></div><div class="acts">${btn("res:" + o.id, "Valider le résultat", "pri")}${r === null ? btn("void:" + o.id, "Opération annulée") : btn("unres:" + o.id, "Effacer le résultat")}</div>${o.res === "void" ? `<p class="note">Opération annulée : les mises sont à récupérer.</p>` : ""}`) +
@@ -474,9 +494,9 @@ const A = {
   op(id) { page = "paris"; openOp = id; ed = null; render(true); scrollTo(0, 0); }, back() { openOp = null; render(true); }, newop: () => openEditor(), edop: id => openEditor(op(id)),
   dup(id) { const o = structuredClone(op(id)); for (const k of ["id", "res", "resd", "ts", "by", "d", "amt", "st"]) delete o[k]; for (const k in o.slots) o.slots[k] = { m: o.slots[k].m, s: o.slots[k].s, ...(o.slots[k].p ? { p: o.slots[k].p } : {}), ...(+k > 8 ? { c: o.slots[k].c } : {}) }; o.dt = ""; openEditor(o); },
   delop(id) { openOp = null; del("entries", id); },
-  av: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { av: !s.av, avd: C.day(), ava: null }); }, pl: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { pl: !s.pl }); },
+  av: (id, k) => { const o = op(id), s = C.slotAt(o, k), go = x => tog(id, k, { av: !s.av, avd: C.day(), ava: null, advId: null, nw: false, ...x }); s.av ? go({}) : askAdv(o, [+k], go); }, pl: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { pl: !s.pl }); },
   bk(id, k) { const o = op(id), s = C.slotAt(o, k); if (Math.abs(C.slotState(o, s).debt) < .005) return tog(id, k, { bk: 0 }); const due = C.slotState(o, s).due; form("Retour de " + s.m, [{ id: "v", l: "Montant rendu au total (€)", type: "num", v: due, req: 1, h: "Attendu : " + eur(due) }], x => tog(id, k, { bk: x.v, bkd: C.day() })); },
-  allav: id => allSlots(id, s => s.av ? null : { av: true, avd: C.day() }), allpl: id => allSlots(id, s => s.pl ? null : { pl: true }), allbk: id => allSlots(id, giveBack),
+  allav: id => { const o = op(id); askAdv(o, C.filled(o).filter(s => !s.av).map(s => s.k), x => allSlots(id, s => s.av ? null : { av: true, avd: C.day(), ...x })); }, allpl: id => allSlots(id, s => s.pl ? null : { pl: true }), allbk: id => allSlots(id, giveBack),
   res(id) { const a = $("#r1").value, b = $("#r2").value, o = op(id); if (a === "" || b === "") return toast("Choisis le résultat des deux matchs"); const np = C.filled(o).filter(s => !s.pl); patchOp(o, { res: [+a, +b], resd: C.day() }); if (np.length) toast(`${np.length} pari(s) non placé(s), comptés sans mise`); },
   link: id => { const d = links(op(id)); patchOp(op(id), d); toast("Virements rattachés"); },
   void: id => patchOp(op(id), { res: "void", resd: C.day() }), unres: id => patchOp(op(id), { res: null }),
