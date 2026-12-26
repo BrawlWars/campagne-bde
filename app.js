@@ -10,8 +10,6 @@ const DEF = {
   categories: ["Ventes", "Événements", "Sponsoring et dons"]
 };
 const DEMO = document.documentElement.hasAttribute("data-demo");
-const KC = "bde-team-code", KA = "bde-admin", KM = "bde-me";
-const ls = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { } } };
 
 /* ---------- outils ---------- */
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -26,7 +24,7 @@ const opt = (l, v, ph) => (ph != null ? `<option value="">${esc(ph)}</option>` :
 
 /* ---------- état ---------- */
 const S = { entries: [], members: [], banks: [], platforms: [], categories: [], purchases: [], buyTypes: [] };
-let store, code = ls.get(KC), subs = [], page = "pilotage", sub = "", openOp = null, ed = null, imp = null, limited = false, admin = null, me = ls.get(KM);
+let store, subs = [], page = "pilotage", sub = "", openOp = null, ed = null, imp = null, me = "";
 const cfg = () => S.entries.find(e => e.id === "cfg") || {};
 const conv = () => (cfg().conv ?? 65) / 100;
 const ops = () => S.entries.filter(e => e.k === "op").sort((a, b) => (b.dt || b.d) < (a.dt || a.d) ? -1 : 1);
@@ -42,7 +40,7 @@ const STAGE = { prep: ["À placer", "warn"], live: ["En jeu", "ac"], result: ["R
 const BT = { none: "Sans bonus", refund: "Pari remboursé", freebet: "Mise en freebet" };
 
 /* ---------- écriture ---------- */
-const fail = e => { const p = $("#state"); p.className = "err"; p.textContent = e.code === "permission-denied" ? "Firebase a refusé l'accès : vérifie les règles Firestore." : "Erreur : " + (e.code || e.message); toast("Modification non enregistrée"); };
+const fail = e => { const p = $("#state"); p.className = "err"; p.textContent = e.code === "permission-denied" ? "Accès refusé : ce compte n'est pas autorisé dans les règles Firestore." : "Erreur : " + (e.code || e.message); toast("Modification non enregistrée"); };
 const run = p => Promise.resolve(p).catch(fail);
 const stamp = o => ({ d: C.day(), ...o, ts: Date.now(), by: me });
 const add = (c, d) => run(store.add(c, stamp(d)).then(id => { sheet(c, { id, ...stamp(d) }); return id; }));
@@ -54,7 +52,7 @@ function del(c, id) {
 function push(o) { if (SHEET.url && !store.demo) fetch(SHEET.url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ token: SHEET.token, ...o }) }).catch(() => { }); }
 const row = e => ({ id: e.id, m: e.m || "", cat: catName(e.c), amt: +e.amt || 0, st: { recu: "Reçu", val: "Validé" }[e.st] || "En attente", d: e.d || "" });
 const sheet = (c, e) => { if (c === "entries" && !e.k) push({ action: "upsert", row: row(e) }); };
-/* Modifie une opération et tient à jour amt/st, lus par la vue admin et Google Sheets */
+/* Modifie une opération et tient à jour amt/st, lus par Google Sheets */
 function patchOp(op, d) {
   const n = structuredClone(op);
   for (const k in d) { const p = k.split("."), l = p.pop(); let t = n; for (const x of p) t = t[x] ||= {}; t[l] = d[k]; }
@@ -382,12 +380,7 @@ P.equipe = () => {
   const M = [...S.members].sort((a, b) => a.name.localeCompare(b.name, "fr")), list = (t, k) => sec(t, `<p style="padding:10px 0">${esc(DEF[k].join(", "))}</p>${S[k].filter(x => !DEF[k].includes(x.name)).map(x => `<div class="li"><span class="g">${esc(x.name)}</span><button class="b sm del" data-a="del:${k}:${x.id}">Supprimer</button></div>`).join("")}`, btn("item:" + k, "Ajouter", "sm"));
   return hd("Équipe et réglages", btn("file", "Importer un relevé") + btn("import", "Coller depuis Excel") + btn("cfg", "Caisse et budgets", "pri")) + `<div class="two"><div>` +
     sec(`Membres (${M.length})`, M.length ? M.map(m => `<div class="li"><span class="g"><b>${esc(m.name)}</b></span><button class="b sm del" data-a="del:members:${m.id}">Supprimer</button></div>`).join("") : none("Ajoute les prénoms, séparés par des virgules."), btn("item:members", "Ajouter", "sm")) + `</div><div>` +
-    list("Plateformes", "platforms") + list("Banques", "banks") + list("Catégories de revenus", "categories") + list("Types d'achat", "buyTypes") + sec("Cet appareil", `<p class="mut" style="padding:10px 0">${store.demo ? "Données fictives : rien n'est enregistré." : "Les données sont partagées avec tous ceux qui ont le code d'équipe."}</p>${DEMO ? "" : btn("out", store.demo ? "Quitter la démo" : "Changer de code")}`) + `</div></div>`;
-};
-P.achats = () => hd("Achats", btn("buy", "Nouvel achat", "pri") + btn("out", "Retour")) + sec("Historique", S.purchases.map(p => `<div class="li"><span class="g"><b>${esc(p.t)}</b><small>${fd(p.d)}, ${esc(p.m)}</small></span><span class="v">${eur(p.amt)}</span></div>`).join("") || none("Aucun achat."));
-P.admin = () => {
-  const L = (admin || []).filter(e => !e.k || e.k === "op"), T = {}; L.forEach(e => { const o = T[e.team] ||= { r: 0, a: 0, n: 0 }; o.n++; e.st === "recu" ? o.r += +e.amt || 0 : o.a += +e.amt || 0; });
-  return hd("Toutes les équipes", (SHEET.url ? btn("sheetall", "Envoyer vers Google Sheets") : "") + btn("admout", "Quitter l'admin")) + sec("Par équipe (lecture seule)", `<div class="scroll"><table><tr><th>Équipe</th><th>Reçu</th><th>À venir</th><th>Saisies</th></tr>${Object.entries(T).map(([k, o]) => `<tr><td>${esc(k)}</td><td>${eur(o.r)}</td><td>${eur(o.a)}</td><td>${o.n}</td></tr>`).join("")}</table></div>`) + sec("Historique", L.sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 300).map(e => `<div class="li"><span class="g"><b>${esc(e.m)}</b><small>${esc(e.team)}, ${esc(catName(e.c))}${e.p ? ", " + esc(e.p) : ""}, ${fd(e.d)}</small></span><span class="v">${eur(e.amt)}</span></div>`).join("") || none("Aucune donnée."));
+    list("Plateformes", "platforms") + list("Banques", "banks") + list("Catégories de revenus", "categories") + list("Types d'achat", "buyTypes") + (store.demo ? "" : sec("Anciennes données", `<p class="mut" style="padding:10px 0">Récupère ce qui a été saisi avec un ancien code d'équipe.</p>${btn("old", "Chercher")}`)) + sec("Connexion", `<p class="mut" style="padding:10px 0">${store.demo ? "Données fictives : rien n'est enregistré." : "Connecté : " + esc(me)}</p>${DEMO ? "" : btn("out", store.demo ? "Quitter la démo" : "Se déconnecter")}`) + `</div></div>`;
 };
 
 /* ---------- actions ---------- */
@@ -435,8 +428,19 @@ const A = {
     if (warns(e).some(w => w[1].startsWith("Joueur en double"))) return toast("Un joueur est en double");
     ed = null; if (e.id) { const { id, ...d } = e, base = op(id); openOp = id; patchOp(base, d); } else add("entries", { ...e, k: "op", c: "bet", res: null, amt: 0, st: "att" }).then(id => { openOp = id || null; render(true); }); render(true);
   },
-  out() { subs.forEach(u => u()); subs = []; limited = false; if (!store.demo) { ls.set(KC, ""); code = ""; } store = null; for (const k in S) S[k] = []; page = "pilotage"; imp = ed = null; gate(); },
-  admout() { run(store.adminOut()); ls.set(KA, ""); admin = null; A.out(); }, sheetall() { push({ action: "replaceAll", rows: admin.filter(e => !e.k || e.k === "op").map(row) }); toast("Envoyé"); }
+  async out() { subs.forEach(u => u()); subs = []; const o = store; store = null; for (const k in S) S[k] = []; page = "pilotage"; openOp = imp = ed = null; gate(); if (!o.demo) await o.logout().catch(() => { }); },
+  async old() {
+    let T; try { T = await store.oldTeams(); } catch (e) { return fail(e); }
+    const have = new Set(S.entries.map(e => e.id)), L = Object.entries(T);
+    dlg(`<h2>Anciennes données</h2>` + (L.length ? `<p class="mut">Les données d'origine sont copiées, pas supprimées.</p>` + L.map(([k, ids]) => `<div class="li"><span class="g"><b>${esc(k)}</b><small>${ids.length} ligne(s)</small></span>${ids.every(i => have.has(i)) ? tag("Repris", "ok") : `<button class="b sm" data-old="${esc(k)}">Reprendre</button>`}</div>`).join("") : none("Aucune donnée sous un ancien code.")));
+    $$("[data-old]").forEach(b => b.onclick = async () => {
+      b.disabled = true; try {
+        const D = await store.readTeam(b.dataset.old), J = [];
+        for (const c of TEAM) for (const { id, ...d } of D[c]) if (!S[c].some(x => x.id === id || (c !== "entries" && C.key(x.name) === C.key(d.name)))) J.push(store.put(c, id, d));
+        await Promise.all(J); $("#dlg").close(); toast(J.length + " élément(s) repris");
+      } catch (e) { $("#dlg").close(); fail(e); }
+    });
+  }
 };
 document.addEventListener("click", ev => { const b = ev.target.closest("[data-a]"); if (!b) return; const [a, ...x] = b.dataset.a.split(":"); A[a]?.(...x); });
 document.addEventListener("input", ev => { if (imp) { if (ev.target.id === "it") calcImp(); const [f, id] = (ev.target.dataset.i || "").split(":"), l = id && imp.L.find(x => x.id === id); if (l) { l[f] = ev.target.value; if (f === "kind") { l.x = ""; $("#x" + id).innerHTML = xSel(l); calcImp(); } } } const i = ev.target.dataset.e; if (i && ed) { edSet(i, ev.target.value); calcEd(); } });
@@ -450,11 +454,11 @@ document.addEventListener("change", ev => {
 const NAV = [["pilotage", "Pilotage", "M3 12l9-8 9 8M6 10v10h12V10"], ["paris", "Paris", "M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"], ["banques", "Banques", "M3 9l9-5 9 5zM5 20h14M7 12v5M12 12v5M17 12v5"], ["caisse", "Caisse", "M3 7h18v12H3zM16 13h2M3 7l12-4v4"], ["dettes", "Dettes", "M4 8h14l-4-4M20 16H6l4 4"], ["equipe", "Équipe", "M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20a6.5 6.5 0 0113 0M16 4.5a3.5 3.5 0 010 6M18 14.5a6.5 6.5 0 013.5 5.5"]];
 function render(force) {
   if (!store || ((ed || imp) && !force)) return;
-  const f = document.activeElement?.dataset?.a, solo = limited || admin;
-  $("#gate").hidden = true; $("#app").hidden = false; $("#nav").hidden = !!solo;
+  const f = document.activeElement?.dataset?.a;
+  $("#gate").hidden = true; $("#app").hidden = false;
   const n = todos().filter(t => t.c === "bad").length;
   $("#nav").innerHTML = NAV.map(([k, t, d]) => `<button class="${k === page ? "on" : ""}" data-a="go:${k}"${k === page ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}${k === "pilotage" && n ? `<i aria-label="${n} urgent">${n}</i>` : ""}</button>`).join("");
-  $("#view").innerHTML = P[admin ? "admin" : limited ? "achats" : page]();
+  $("#view").innerHTML = P[page]();
   if (ed) calcEd(); if (imp) calcImp(); if ($("#chart")) chart();
   const on = $(".seg .on"); if (on) on.parentNode.scrollLeft = on.offsetLeft - 60;
   if (f && !force) $$("[data-a]").find(b => b.dataset.a === f)?.focus({ preventScroll: true });
@@ -472,25 +476,26 @@ function chart() {
 let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => $("#chart") && chart(), 120); });
 
 /* ---------- démarrage ---------- */
-function gate() { $("#app").hidden = true; $("#gate").hidden = false; $("#me").value = me; $("#gerr").textContent = ""; }
+const gerr = t => $("#gerr").textContent = t;
+const AUTH = { "auth/invalid-credential": "E-mail ou mot de passe incorrect.", "auth/wrong-password": "E-mail ou mot de passe incorrect.", "auth/user-not-found": "E-mail ou mot de passe incorrect.", "auth/invalid-email": "Adresse e-mail non valide.", "auth/too-many-requests": "Trop d'essais : attends quelques minutes.", "auth/operation-not-allowed": "La connexion par e-mail n'est pas activée dans Firebase.", "auth/network-request-failed": "Pas de connexion internet." };
+const authErr = e => gerr(AUTH[e.code] || "Connexion impossible : " + (e.code || e.message));
+function gate() { $("#app").hidden = true; $("#gate").hidden = false; gerr(""); }
 const status = (t, e) => { $("#state").className = e ? "err" : ""; $("#state").textContent = t; };
-async function connect(demo) {
-  $("#gerr").textContent = demo ? "" : "Connexion…";
-  try { if (!store || !!store.demo !== !!demo) store = demo ? demoStore() : await firebaseStore0(); } catch (e) { store = null; $("#gerr").textContent = "Connexion impossible : " + (e.code || e.message); return false; }
-  $("#gerr").textContent = ""; return true;
-}
-let fbs; const firebaseStore0 = () => fbs ||= firebaseStore().catch(e => { fbs = null; throw e; });
-function listenAll(cols) {
-  subs.forEach(u => u()); const got = new Set(); store.setCode(code);
+let fbs; const firebase = () => fbs ||= firebaseStore().catch(e => { fbs = null; throw e; });
+function enter(s) {
+  store = s; subs.forEach(u => u()); const cols = [...TEAM, ...SHARED], got = new Set();
   status(store.demo ? "Démo : données fictives, rien n'est enregistré." : "Connexion…");
-  subs = cols.map(c => store.listen(c, (k, rows) => { S[k] = rows; got.add(k); if (got.size === cols.length) { if (!store.demo) status("Données partagées en temps réel"); render(); } }, fail));
+  subs = cols.map(c => store.listen(c, (k, rows) => { S[k] = rows; got.add(k); if (got.size === cols.length) { if (!store.demo) status("Données à jour"); render(); } }, fail));
   if (!store.demo) render();
 }
-const enter = async demo => { if (await connect(demo)) { limited = false; listenAll([...TEAM, ...SHARED]); } };
-$("#gf").onsubmit = ev => { ev.preventDefault(); const v = $("#code").value.trim(); if (v.length < 8) return $("#gerr").textContent = "8 caractères minimum."; code = v; me = $("#me").value.trim(); ls.set(KC, code); ls.set(KM, me); enter(); };
-$("#g-demo").onclick = () => enter(true);
-$("#g-buy").onclick = async () => { if (await connect()) { limited = true; listenAll(SHARED); } };
-async function startAdmin(s) { if (!await connect()) return; try { if (s) await store.admin(s); ls.set(KA, "1"); admin = []; subs = [store.adminListen(r => { admin = r; status("Vue admin, en temps réel"); render(); }, fail)]; render(); } catch { gate(); $("#gerr").textContent = "Code admin refusé."; } }
-$("#g-adm").onclick = () => form("Accès admin", [{ id: "s", l: "Code admin", type: "password", req: 1 }], o => { startAdmin(o.s); });
-const h = location.hash.slice(1); if (P[h] && !["admin", "achats"].includes(h)) page = h;
-if (DEMO) enter(true); else { gate(); if (ls.get(KA)) startAdmin(); else if (code) enter(); if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => { }); }
+$("#gf").onsubmit = async ev => {
+  ev.preventDefault(); const m = $("#mail").value.trim(), p = $("#pw").value; if (!m || !p) return gerr("Entre ton e-mail et ton mot de passe.");
+  gerr("Connexion…"); try { const s = await firebase(); me = await s.login(m, p); $("#pw").value = ""; gerr(""); enter(s); } catch (e) { authErr(e); }
+};
+$("#g-reset").onclick = async () => { const m = $("#mail").value.trim(); if (!m) return gerr("Entre d'abord ton e-mail."); try { await (await firebase()).reset(m); gerr("Si ce compte existe, un e-mail vient d'être envoyé pour choisir un nouveau mot de passe."); } catch (e) { authErr(e); } };
+$("#g-demo").onclick = () => enter(demoStore());
+const h = location.hash.slice(1); if (P[h]) page = h;
+if (DEMO) enter(demoStore()); else {
+  gate(); gerr("Connexion…"); firebase().then(async s => { me = await s.user(); gerr(""); if (me && !store) enter(s); }).catch(authErr);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => { });
+}

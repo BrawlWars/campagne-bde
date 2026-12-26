@@ -1,6 +1,6 @@
 /* Accès aux données. Deux versions avec les mêmes fonctions : Firebase (vraies données) et démo (en mémoire).
    Tout ce qui est nouveau (opérations, groupes, mouvements, dettes, réglages) est rangé dans la collection
-   existante teams/{code}/entries avec un champ "k" : aucune règle Firestore à modifier. */
+   teams/liste/entries avec un champ "k" : ce découpage évite de multiplier les règles Firestore. */
 import { day, addDays } from "./calc.js";
 const firebaseConfig = {
   apiKey: "AIzaSyAxVGPcCRkca9GQ9Lm2AsnSMHtXcFcWzRA",
@@ -17,21 +17,27 @@ export async function firebaseStore() {
   const V = "https://www.gstatic.com/firebasejs/10.12.2/";
   const [A, U, F] = await Promise.all(["app", "auth", "firestore"].map(x => import(`${V}firebase-${x}.js`)));
   const app = A.initializeApp(firebaseConfig), auth = U.getAuth(app), db = F.getFirestore(app);
-  await U.signInAnonymously(auth);
-  let code = "";
-  const path = c => SHARED.includes(c) ? [c] : ["teams", code, c];
-  const listen = (c, cb, err) => F.onSnapshot(F.query(F.collection(db, ...path(c)), F.orderBy(...(ORDER[c] || ["name"]))),
-    s => cb(c, s.docs.map(d => ({ id: d.id, ...d.data() }))), err);
+  const path = (c, team = "liste") => SHARED.includes(c) ? [c] : ["teams", team, c];
   return {
-    setCode(c) { code = c; }, listen,
+    /* Utilisateur déjà connecté sur cet appareil, sinon null (les connexions anonymes de l'ancienne appli ne comptent pas) */
+    user: () => new Promise(ok => { const u = U.onAuthStateChanged(auth, x => { ok(x && !x.isAnonymous ? x.email : null); setTimeout(() => u()); }); }),
+    login: async (mail, pw) => (await U.signInWithEmailAndPassword(auth, mail, pw)).user.email,
+    reset: mail => U.sendPasswordResetEmail(auth, mail),
+    logout: () => U.signOut(auth),
+    listen: (c, cb, err) => F.onSnapshot(F.query(F.collection(db, ...path(c)), F.orderBy(...(ORDER[c] || ["name"]))),
+      s => cb(c, s.docs.map(d => ({ id: d.id, ...d.data() }))), err),
     add: async (c, d) => (await F.addDoc(F.collection(db, ...path(c)), d)).id,
     put: (c, id, d) => F.setDoc(F.doc(db, ...path(c), id), d),
     merge: (c, id, d) => F.setDoc(F.doc(db, ...path(c), id), d, { merge: true }),
     patch: (c, id, d) => F.updateDoc(F.doc(db, ...path(c), id), d),
     del: (c, id) => F.deleteDoc(F.doc(db, ...path(c), id)),
-    async admin(secret) { await F.setDoc(F.doc(db, "adminSessions", auth.currentUser.uid), { code: secret }); },
-    async adminOut() { await F.deleteDoc(F.doc(db, "adminSessions", auth.currentUser.uid)); },
-    adminListen: (cb, err) => F.onSnapshot(F.collectionGroup(db, "entries"), s => cb(s.docs.map(d => ({ id: d.id, team: d.ref.parent.parent.id, ...d.data() }))), err)
+    /* Données rangées sous les anciens codes d'équipe */
+    async oldTeams() {
+      const o = {}; (await F.getDocs(F.collectionGroup(db, "entries"))).docs.forEach(d => { const k = d.ref.parent.parent.id; if (k !== "liste") (o[k] ||= []).push(d.id); }); return o;
+    },
+    async readTeam(team) {
+      const o = {}; for (const c of TEAM) o[c] = (await F.getDocs(F.collection(db, ...path(c, team)))).docs.map(d => ({ id: d.id, ...d.data() })); return o;
+    }
   };
 }
 
@@ -42,15 +48,13 @@ export function demoStore() {
   const deep = (o, d) => { for (const k in d) if (d[k] && typeof d[k] === "object" && !Array.isArray(d[k])) deep(o[k] ||= {}, d[k]); else o[k] = d[k]; };
   const find = (c, id) => D[c].find(x => x.id === id);
   return {
-    demo: true, setCode() { },
+    demo: true,
     listen(c, cb) { const x = { c, cb }; subs.push(x); queueMicrotask(() => fire(c)); return () => subs.splice(subs.indexOf(x), 1); },
     async add(c, d) { const id = "n" + ++n; D[c].push({ id, ...structuredClone(d) }); fire(c); return id; },
     async put(c, id, d) { D[c] = D[c].filter(x => x.id !== id); D[c].push({ id, ...structuredClone(d) }); fire(c); },
     async merge(c, id, d) { let o = find(c, id); if (!o) D[c].push(o = { id }); deep(o, structuredClone(d)); fire(c); },
     async patch(c, id, d) { const o = find(c, id); if (o) for (const k in d) set(o, k, structuredClone(d[k])); fire(c); },
-    async del(c, id) { D[c] = D[c].filter(x => x.id !== id); fire(c); },
-    async admin() { }, async adminOut() { },
-    adminListen(cb) { cb(D.entries.map(e => ({ team: "demo", ...e }))); return () => { }; }
+    async del(c, id) { D[c] = D[c].filter(x => x.id !== id); fire(c); }
   };
 }
 
