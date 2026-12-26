@@ -333,12 +333,38 @@ function opView(o) {
   return `<button class="link" data-a="back">Toutes les opérations</button>` + hd(`${esc(o.t1)} et ${esc(o.t2)}`, btn("msg:" + o.id, "Copier les consignes") + (r === null ? btn("edop:" + o.id, "Modifier") : "") + btn("dup:" + o.id, "Dupliquer") + btn("delop:" + o.id, "Supprimer", "del")) +
     `<p>${esc(o.m || "Sans groupe")}, ${fdt(o.dt)} ${tag(l, c)} ${PL.map(p => tag(p + " : " + BT[T(p).bt].toLowerCase() + (T(p).bt === "refund" ? ` en ${T(p).rc === "cash" ? "cash" : "freebets"}, ${eur(T(p).rm)} max` : ""))).join(" ")}</p>
     <div class="sum">${r === null ? `<div><small>Argent engagé</small><b>${eur(F.out)}</b></div><div><small>Pire cas</small><b>${sg(F.min)}</b></div><div><small>Meilleur cas</small><b>${sg(F.max)}</b></div>` : `<div><small>Bilan en cash</small><b>${sg(s.net)}</b></div>${s.fb ? `<div><small>Freebets gagnés</small><b>${eur(s.fb)}</b></div>` : ""}<div><small>Reste à récupérer</small><b>${eur(A.reduce((a, x) => a + (x.m ? Math.max(0, C.slotState(o, x).debt) : 0), 0))}</b></div>`}</div>${r === null && fbx ? `<p class="mut">En cash seul : de ${eur(Math.min(...F.rows.map(x => x.cash)))} à ${eur(Math.max(...F.rows.map(x => x.cash)))}. Freebets comptés à ${Math.round(conv() * 100)} % de leur montant.</p>` : ""}` +
+    (r === null ? C.uncovered(o).map(c => `<div class="note bad">${C.comb(c)} n'est pas couverte : si elle sort, aucun joueur ne gagne. ${btn(`cover:${o.id}:${c}`, "Ajouter un remplaçant", "sm")}</div>`).join("") : "") +
     sec("Les 9 combinaisons", `<div class="grid"><div class="h"></div>${C.L3.map((x, j) => `<div class="h">${x}<small>${esc(o.t2)}<br>cote ${String(h2[j]).replace(".", ",")}</small></div>`).join("")}${C.L3.map((x, i) => `<div class="h rh">${x}<small>${esc(o.t1)}<br>${String(h1[i]).replace(".", ",")}</small></div>` + [0, 1, 2].map(j => cell(i * 3 + j)).join("")).join("")}</div>`) +
     sec("Résultat", `<div class="fs"><label>${esc(o.t1)}<select id="r1">${opt([["0", "1"], ["1", "N"], ["2", "2"]], Array.isArray(o.res) ? o.res[0] : "", "Choisir…")}</select></label><label>${esc(o.t2)}<select id="r2">${opt([["0", "1"], ["1", "N"], ["2", "2"]], Array.isArray(o.res) ? o.res[1] : "", "Choisir…")}</select></label></div><div class="acts">${btn("res:" + o.id, "Valider le résultat", "pri")}${r === null ? btn("void:" + o.id, "Opération annulée") : btn("unres:" + o.id, "Effacer le résultat")}</div>${o.res === "void" ? `<p class="note">Opération annulée : les mises sont à récupérer.</p>` : ""}`) +
     sec("Suivi par joueur", A.filter(x => x.m && x.s).map(x => {
       const z = C.slotState(o, x), b = Math.abs(z.debt) < .005, ck = (a, t, on, dis) => `<button class="ck ${on ? "on" : ""}" data-a="${a}:${o.id}:${x.k}" aria-pressed="${!!on}"${dis ? " disabled" : ""}>${t}</button>`;
-      return `<div class="li"><span class="g"><b>${esc(x.m)}</b><small>${esc(C.platOf(o, x))}, ${C.L3[x.i]} et ${C.L3[x.j]}, ${eur(x.s)}${C.term(o, x).bt === "freebet" ? " de freebet" : ""}${r !== null && z.due > 0 ? `, à rendre ${eur(z.due)}` : ""}${z.fb ? `, gagne ${eur(z.fb)} de freebets` : ""}</small></span><span class="steps">${C.cost(o, x) ? ck("av", "Avancé", x.av) : ""}${ck("pl", "Placé", x.pl)}${r !== null && (z.due > 0 || +x.bk) ? ck("bk", b ? "Rendu" : "À rendre", b) : ""}</span></div>`;
+      return `<div class="li"><span class="g"><b>${esc(x.m)}</b>${x.err ? " " + tag("Erreur", "bad") : ""}<small>${esc(C.platOf(o, x))}, ${C.comb(x.c)}, ${eur(x.s)}${C.term(o, x).bt === "freebet" ? " de freebet" : ""}${r !== null && z.due > 0 ? `, à rendre ${eur(z.due)}` : ""}${z.fb ? `, gagne ${eur(z.fb)} de freebets` : ""}</small></span><span class="steps">${C.cost(o, x) ? ck("av", "Avancé", x.av) : ""}${ck("pl", "Placé", x.pl)}${x.c < 0 && r !== null ? ck("won", x.w ? "Gagné" : "Perdu", x.w) : ""}${r !== null && (z.due > 0 || +x.bk) ? ck("bk", b ? "Rendu" : "À rendre", b) : ""}${r === null ? `<button class="b sm" data-a="oops:${o.id}:${x.k}">Erreur ?</button>` : ""}</span></div>`;
     }).join("") || none("Aucun joueur."), `<span class="acts">${Object.keys(links(o)).length ? btn("link:" + o.id, "Rattacher les virements", "sm pri") : ""}${A.some(x => x.m && C.cost(o, x)) ? btn("allav:" + o.id, "Tout avancé", "sm") : ""}${btn("allpl:" + o.id, "Tout placé", "sm")}${r !== null ? btn("allbk:" + o.id, "Tout rendu", "sm") : ""}</span>`);
+}
+
+/* Remplaçant : joueurs absents de l'opération, ceux dont un bonus est libre en premier */
+function subs9(o) {
+  const used = new Set(C.filled(o).map(s => C.key(s.m))), pl = names("platforms"), best = n => [o.p, ...pl.filter(p => p !== o.p)].filter(p => free(n, p, o.id)).sort((a, b) => (accOf(n, b) === "ok") - (accOf(n, a) === "ok"))[0];
+  return players().filter(n => !used.has(C.key(n))).map(n => ({ n, p: best(n) })).sort((a, b) => (accOf(b.n, b.p) === "ok") - (accOf(a.n, a.p) === "ok") || !!b.p - !!a.p);
+}
+const subOpts = o => subs9(o).map(x => [x.n, x.n + (x.p ? ` (${x.p}${accOf(x.n, x.p) === "can" ? ", compte à créer" : ""})` : " (aucun bonus libre)")]);
+/* Ajoute le remplaçant avec la mise qui réaligne le bilan. n : opération déjà corrigée, d : champs à enregistrer */
+function withSub(n, d, m, c) {
+  const k = Math.max(8, ...Object.keys(n.slots).map(Number)) + 1, p = subs9(n).find(x => x.n === m)?.p || n.p, sl = { m, c, s: 1, ...(p !== n.p ? { p } : {}) };
+  if (p !== n.p && !n.off?.[p]) { n.off = { ...n.off, [p]: offerOf(p) }; d.off = n.off; }
+  n.slots[k] = sl; const i = C.slotsOf(n).findIndex(s => s.k === k), max = Math.max(...C.slotsOf(n).map(s => s.s)); sl.s = C.balanced(n, max, conv())[i] || 0; d[`slots.${k}`] = sl; return { k, p, s: sl.s };
+}
+const doneSub = (m, q, c) => toast(q.s ? `${m} : ${eur(q.s)} sur ${C.comb(c)}, chez ${q.p}` : `${m} ajouté : indique sa mise avec « Modifier »`);
+function fCover(o, c) {
+  form(`Couvrir ${C.comb(c)}`, [{ id: "m", l: "Remplaçant", opts: subOpts(o), ph: "Choisir…", req: 1, h: "La plateforme et la mise sont proposées automatiquement. Tu peux les changer ensuite avec « Modifier »." }], x => { const n = structuredClone(o), d = {}, q = withSub(n, d, x.m, c); patchOp(o, d); doneSub(x.m, q, c); });
+}
+function fOops(o, s) {
+  form(`Erreur de ${s.m}`, [{ id: "c", l: `Pari réellement joué (prévu : ${C.comb(s.c)})`, opts: COMB, v: s.c, h: "« Autre pari » : autre match, pari simple, etc. Tu diras à la fin s'il est gagné." }, { id: "s", l: "Mise réellement jouée (€)", type: "num", v: s.s, req: 1 }, { id: "o", l: "Cote réellement obtenue", type: "num", v: null, ph: s.c < 0 ? "" : String(s.o).replace(".", ",") }, { id: "m", l: "Remplaçant pour l'issue prévue", opts: subOpts(o), ph: "Personne pour l'instant" }], x => {
+    const c = +x.c, moved = c !== s.c; if (c < 0 && !(x.o > 1)) return "Indique la cote du pari joué."; if (!(x.s > 0)) return "Indique la mise."; if (x.m && !moved) return "Le pari joué est celui prévu : pas besoin de remplaçant.";
+    const n = structuredClone(o), t = n.slots[s.k], d = {}, set = (k, v) => { t[k] = v; d[`slots.${s.k}.${k}`] = v; };
+    if (x.s !== s.s) { if (s.av) set("ava", C.sentOf(o, s)); set("s", x.s); } if (x.o > 1) set("o", x.o); else if (moved && t.o) set("o", 0); if (moved) { set("c", c); set("err", true); } set("pl", true);
+    let q; if (x.m) q = withSub(n, d, x.m, s.c); patchOp(o, d); if (q) doneSub(x.m, q, s.c); else toast("Erreur notée");
+  });
 }
 
 /* ---------- éditeur d'opération ---------- */
@@ -349,10 +375,11 @@ function openEditor(o) {
 }
 /* Combinaisons à doubler en priorité : les moins doublées, puis les plus petites cotes (donc les plus grosses mises) */
 function extraC(n) {
-  const A = C.slotsOf(clean()), cnt = Array(9).fill(0), out = []; A.forEach(s => s.k > 8 && cnt[s.c]++);
-  for (let q = 0; q < n; q++) { const c = [...cnt.keys()].sort((a, b) => cnt[a] - cnt[b] || (A[a].o || 99) - (A[b].o || 99) || a - b)[0]; cnt[c]++; out.push(c); }
+  const ed0 = clean(), A = C.slotsOf(ed0), cnt = Array(9).fill(0), out = []; A.forEach(s => s.k > 8 && s.c >= 0 && cnt[s.c]++);
+  for (let q = 0; q < n; q++) { const c = [...cnt.keys()].sort((a, b) => cnt[a] - cnt[b] || (C.odd(ed0, a) || 99) - (C.odd(ed0, b) || 99) || a - b)[0]; cnt[c]++; out.push(c); }
   return out;
 }
+const COMB = [0, 1, 2, 3, 4, 5, 6, 7, 8, -1].map(c => [c, C.comb(c)[0].toUpperCase() + C.comb(c).slice(1)]);
 function editor() {
   ed.off ||= {}; C.platsOf(ed).forEach(p => { if (p !== ed.p) ed.off[p] ||= offerOf(p); });
   const n = v => esc(String(v ?? "").replace(".", ",")), I = (id, v, l) => `<label>${l}<input data-e="${id}" inputmode="decimal" value="${n(v)}"></label>`, G = S.entries.filter(e => e.k === "grp");
@@ -365,11 +392,11 @@ function editor() {
     <div class="acts">${btn("edbal", "Équilibrer les mises", "pri")}${btn("edeq", "Mises égales")}${btn("edauto", "Proposer des joueurs")}${btn("edrot", "Décaler les joueurs")}</div>
     <div class="sum" id="es"></div><div id="ew"></div>
     <div class="er hh"><span>Issue</span><span>Joueur</span><span>Plateforme</span><span>Mise (€)</span><span>Cote</span><span class="o">Bilan liste</span></div>
-    ${C.slotsOf(ed).map(s => `<div class="er">${s.k < 9 ? `<b class="cb">${C.L3[s.i]} et ${C.L3[s.j]}</b>` : `<select class="cb" data-e="slots.${s.k}.c" data-r aria-label="Combinaison">${opt(Array.from({ length: 9 }, (_, c) => [c, C.L3[C.ij(c)[0]] + " et " + C.L3[C.ij(c)[1]]]), s.c)}</select>`}<select class="pl" data-e="slots.${s.k}.m" data-r aria-label="Joueur">${opt(uniq([...players(), s.m]), s.m, "Joueur…")}</select><select class="pf" data-e="slots.${s.k}.p" data-r aria-label="Plateforme">${opt(names("platforms").filter(p => p === C.platOf(ed, s) || !s.m || !["no"].includes(accOf(s.m, p))).map(p => [p, p + (!s.m || !accOf(s.m, p) ? "" : bonusUsed(s.m, p, ed.id) || accOf(s.m, p) === "used" ? " (bonus pris)" : accOf(s.m, p) === "can" ? " (à créer)" : "")]), C.platOf(ed, s), "Plateforme…")}</select><input data-e="slots.${s.k}.s" inputmode="decimal" aria-label="Mise" value="${n(ed.slots[s.k].s)}"><input data-e="slots.${s.k}.o" inputmode="decimal" aria-label="Cote" value="${n(ed.slots[s.k].o)}"><span class="o" id="eo${s.k}"></span></div>`).join("")}
-    <div class="acts" style="margin-top:12px">${btn("edadd", "Ajouter un joueur en renfort")}${C.slotsOf(ed).length > 9 ? btn("edless", "Retirer le dernier") : ""}</div>
-    <p class="mut" style="margin-top:12px">Un renfort double une combinaison : « Équilibrer les mises » partage alors la mise entre les joueurs. La cote d'une combinaison est le produit des deux cotes. Chaque plateforme a ses propres cotes : corrige celle du joueur si la sienne est différente.</p>`;
+    ${C.slotsOf(ed).map(s => `<div class="er">${s.k < 9 && s.c === s.k ? `<b class="cb">${C.comb(s.c)}</b>` : `<select class="cb" data-e="slots.${s.k}.c" data-r aria-label="Combinaison">${opt(COMB, s.c)}</select>`}<select class="pl" data-e="slots.${s.k}.m" data-r aria-label="Joueur">${opt(uniq([...players(), s.m]), s.m, "Joueur…")}</select><select class="pf" data-e="slots.${s.k}.p" data-r aria-label="Plateforme">${opt(names("platforms").filter(p => p === C.platOf(ed, s) || !s.m || !["no"].includes(accOf(s.m, p))).map(p => [p, p + (!s.m || !accOf(s.m, p) ? "" : bonusUsed(s.m, p, ed.id) || accOf(s.m, p) === "used" ? " (bonus pris)" : accOf(s.m, p) === "can" ? " (à créer)" : "")]), C.platOf(ed, s), "Plateforme…")}</select><input data-e="slots.${s.k}.s" inputmode="decimal" aria-label="Mise" value="${n(ed.slots[s.k].s)}"><input data-e="slots.${s.k}.o" inputmode="decimal" aria-label="Cote" value="${n(ed.slots[s.k].o)}"><span class="o" id="eo${s.k}"></span></div>`).join("")}
+    <div class="acts" style="margin-top:12px">${btn("edadd", "Ajouter un joueur")}${C.slotsOf(ed).length > 9 ? btn("edless", "Retirer le dernier") : ""}</div>
+    <p class="mut" style="margin-top:12px">« Équilibrer les mises » partage la mise quand plusieurs joueurs sont sur la même combinaison, et ne touche pas aux paris déjà placés. La cote d'une combinaison est le produit des deux cotes. Chaque plateforme a ses propres cotes : corrige celle du joueur si la sienne est différente.</p>`;
 }
-const clean = () => { const e = structuredClone(ed), z = v => C.num(v) || 0; e.o1 = e.o1.map(z); e.o2 = e.o2.map(z); for (const o of [e, ...Object.values(e.off || {})]) { for (const k of ["rp", "rm", "fx"]) o[k] = z(o[k]); o.rw = !!o.rw; } for (const k in e.slots) { const s = e.slots[k]; if (+k > 8) { if (!s.m) { delete e.slots[k]; continue; } s.c = +s.c || 0; } s.s = z(s.s); if (z(s.o) > 1) s.o = z(s.o); else delete s.o; if (!s.m) s.m = ""; if (!s.p || s.p === e.p) delete s.p; } const use = C.platsOf(e); for (const p in e.off) if (p === e.p || !use.includes(p)) delete e.off[p]; e.off ||= {}; delete e.max; return e; };
+const clean = () => { const e = structuredClone(ed), z = v => C.num(v) || 0; e.o1 = e.o1.map(z); e.o2 = e.o2.map(z); for (const o of [e, ...Object.values(e.off || {})]) { for (const k of ["rp", "rm", "fx"]) o[k] = z(o[k]); o.rw = !!o.rw; } for (const k in e.slots) { const s = e.slots[k]; if (+k > 8) { if (!s.m) { delete e.slots[k]; continue; } s.c = +s.c || 0; } else if (s.c != null) { s.c = +s.c; if (s.c === +k) { delete s.c; delete s.err; } } s.s = z(s.s); if (z(s.o) > 1) s.o = z(s.o); else delete s.o; if (!s.m) s.m = ""; if (!s.p || s.p === e.p) delete s.p; } const use = C.platsOf(e); for (const p in e.off) if (p === e.p || !use.includes(p)) delete e.off[p]; e.off ||= {}; delete e.max; return e; };
 function warns(e) {
   const W = [], f = C.filled(e), dup = f.map(s => s.m).filter((m, i, a) => a.findIndex(x => C.key(x) === C.key(m)) < i), cash = C.total(C.ledger(S));
   if ([...e.o1, ...e.o2].some(x => !(x > 1))) W.push(["bad", "Entre les six cotes (supérieures à 1)."]);
@@ -386,7 +413,7 @@ function warns(e) {
 function calcEd() {
   const e = clean(), ok = [...e.o1, ...e.o2].every(x => x > 1), F = C.forecast(e, conv());
   $$(".offer").forEach(b => { const v = k => $(`[data-e$="${k}"]`, b).value; $$(".rf", b).forEach(x => x.hidden = v("bt") !== "refund"); if (v("rc") !== "fb") $(".fx", b).hidden = true; });
-  C.slotsOf(e).forEach(s => { const i = $(`[data-e="slots.${s.k}.o"]`); i.placeholder = ok ? String(C.r2(e.o1[s.i] * e.o2[s.j])).replace(".", ",") : ""; $("#eo" + s.k).innerHTML = ok && C.filled(e).length ? sg(F.rows[s.c].est) : ""; });
+  C.slotsOf(e).forEach(s => { const i = $(`[data-e="slots.${s.k}.o"]`); i.placeholder = ok && s.c >= 0 ? String(C.odd(e, s.c)).replace(".", ",") : ""; $("#eo" + s.k).innerHTML = ok && s.c >= 0 && C.filled(e).length ? sg(F.rows[s.c].est) : ""; });
   $("#es").innerHTML = ok && C.filled(e).length ? `<div><small>À avancer</small><b>${eur(F.out)}</b></div><div><small>Pire cas</small><b>${sg(F.min)}</b></div><div><small>Meilleur cas</small><b>${sg(F.max)}</b></div><div><small>Moyenne selon les cotes</small><b>${sg(F.avg)}</b></div>` : "";
   const cs = F.rows.map(x => x.cash), fbn = F.rows.some(x => x.fb) && ok && C.filled(e).length ? `<p class="note">En cash seul : de ${eur(Math.min(...cs))} à ${eur(Math.max(...cs))}. Le reste du bilan vient des freebets, comptés à ${Math.round(conv() * 100)} % de leur montant.</p>` : "";
   $("#ew").innerHTML = fbn + warns(e).map(([c, t]) => `<p class="note ${c}">${esc(t)}</p>`).join("");
@@ -427,13 +454,13 @@ P.equipe = () => {
 const op = id => S.entries.find(e => e.id === id), en = op, buy = id => S.purchases.find(p => p.id === id);
 const tog = (id, k, d) => patchOp(op(id), Object.fromEntries(Object.entries(d).map(([a, v]) => [`slots.${k}.${a}`, v])));
 const allSlots = (id, f) => { const o = op(id), d = {}; for (const s of C.filled(o)) for (const [a, v] of Object.entries(f(s, o) || {})) d[`slots.${s.k}.${a}`] = v; if (Object.keys(d).length) patchOp(o, d); };
-const giveBack = (s, o) => { const z = C.slotState(o, s); return Math.abs(z.debt) < .005 ? null : z.due < 0 ? { av: true, avd: C.day(), bk: C.r2(z.due + C.cost(o, s)), bkd: C.day() } : { bk: z.due, bkd: C.day() }; };
+const giveBack = (s, o) => { const z = C.slotState(o, s); return Math.abs(z.debt) < .005 ? null : z.due < 0 ? { av: true, avd: s.avd || C.day(), ava: C.cost(o, s), bk: C.r2(z.due + C.cost(o, s) - C.sentOf(o, s)), bkd: C.day() } : { bk: z.due, bkd: C.day() }; };
 function settle(l) {
   const r = l.ref, t = C.day();
   if (r.t === "debt") return patch("entries", r.id, { ok: true, okd: t });
   if (r.t === "buy") return patch("purchases", r.id, { remb: true, rembd: t });
   if (r.t === "bank") return patch("entries", r.id, { step: "done", st: "recu", recd: t });
-  const o = op(r.id), s = C.slotAt(o, r.k); return tog(r.id, r.k, C.resK(o) === null ? { av: true, avd: t } : giveBack(s, o));
+  const o = op(r.id), s = C.slotAt(o, r.k); return tog(r.id, r.k, C.resK(o) === null ? { av: true, avd: s.avd || t, ava: null } : giveBack(s, o));
 }
 const A = {
   close: () => $("#dlg").close(), go(p, s) { page = p; sub = s || ""; openOp = ed = imp = null; render(true); try { history.replaceState(null, "", "#" + p); } catch { } scrollTo(0, 0); },
@@ -447,13 +474,15 @@ const A = {
   op(id) { page = "paris"; openOp = id; ed = null; render(true); scrollTo(0, 0); }, back() { openOp = null; render(true); }, newop: () => openEditor(), edop: id => openEditor(op(id)),
   dup(id) { const o = structuredClone(op(id)); for (const k of ["id", "res", "resd", "ts", "by", "d", "amt", "st"]) delete o[k]; for (const k in o.slots) o.slots[k] = { m: o.slots[k].m, s: o.slots[k].s, ...(o.slots[k].p ? { p: o.slots[k].p } : {}), ...(+k > 8 ? { c: o.slots[k].c } : {}) }; o.dt = ""; openEditor(o); },
   delop(id) { openOp = null; del("entries", id); },
-  av: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { av: !s.av, avd: C.day() }); }, pl: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { pl: !s.pl }); },
+  av: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { av: !s.av, avd: C.day(), ava: null }); }, pl: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { pl: !s.pl }); },
   bk(id, k) { const o = op(id), s = C.slotAt(o, k); if (Math.abs(C.slotState(o, s).debt) < .005) return tog(id, k, { bk: 0 }); const due = C.slotState(o, s).due; form("Retour de " + s.m, [{ id: "v", l: "Montant rendu au total (€)", type: "num", v: due, req: 1, h: "Attendu : " + eur(due) }], x => tog(id, k, { bk: x.v, bkd: C.day() })); },
   allav: id => allSlots(id, s => s.av ? null : { av: true, avd: C.day() }), allpl: id => allSlots(id, s => s.pl ? null : { pl: true }), allbk: id => allSlots(id, giveBack),
   res(id) { const a = $("#r1").value, b = $("#r2").value, o = op(id); if (a === "" || b === "") return toast("Choisis le résultat des deux matchs"); const np = C.filled(o).filter(s => !s.pl); patchOp(o, { res: [+a, +b], resd: C.day() }); if (np.length) toast(`${np.length} pari(s) non placé(s), comptés sans mise`); },
   link: id => { const d = links(op(id)); patchOp(op(id), d); toast("Virements rattachés"); },
   void: id => patchOp(op(id), { res: "void", resd: C.day() }), unres: id => patchOp(op(id), { res: null }),
-  msg(id) { const o = op(id), n = v => String(v).replace(".", ","); copy(`${plats(o)}, ${fdt(o.dt)}\n${o.t1} + ${o.t2}\nPari combiné, à placer avant le coup d'envoi :\n\n` + C.filled(o).map(s => `${s.m}, sur ${C.platOf(o, s)}${C.term(o, s).bt === "freebet" ? " (freebet)" : ""} : ${C.L3[s.i]} (${o.t1}) et ${C.L3[s.j]} (${o.t2}), ${eur(s.s)}, cote ${n(s.o)}`).join("\n") + "\n\nSi la cote a bougé, préviens avant de valider."); },
+  msg(id) { const o = op(id), n = v => String(v).replace(".", ","); const F = C.filled(o), U = F.filter(s => !s.pl), Q = U.length ? U : F; copy(`${uniq(Q.map(s => C.platOf(o, s))).join(", ")}, ${fdt(o.dt)}\n${o.t1} + ${o.t2}\nPari combiné, à placer avant le coup d'envoi :\n\n` + Q.map(s => `${s.m}, sur ${C.platOf(o, s)}${C.term(o, s).bt === "freebet" ? " (freebet)" : ""} : ${s.c < 0 ? "autre pari" : `${C.L3[s.i]} (${o.t1}) et ${C.L3[s.j]} (${o.t2})`}, ${eur(s.s)}, cote ${n(s.o)}`).join("\n") + "\n\nSi la cote a bougé, préviens avant de valider."); },
+  won: (id, k) => { const s = C.slotAt(op(id), k); tog(id, k, { w: !s.w }); },
+  cover: (id, c) => fCover(op(id), +c), oops: (id, k) => fOops(op(id), C.slotAt(op(id), k)),
   edx() { openOp = ed.id || null; ed = null; render(true); },
   edbal() { const e = clean(); if ([...e.o1, ...e.o2].some(x => !(x > 1))) return toast("Entre d'abord les six cotes"); const B = C.balanced(e, C.num(ed.max) || 0, conv()); C.slotsOf(e).forEach((s, n) => ed.slots[s.k].s = B[n]); render(true); },
   edadd() { ed.slots[Math.max(8, ...Object.keys(ed.slots).map(Number)) + 1] = { c: extraC(1)[0] }; render(true); },
