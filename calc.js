@@ -15,16 +15,21 @@ export const slotsOf = op => Array.from({ length: 9 }, (_, k) => {
   return { ...s, k, i, j, s: +s.s || 0, o: +s.o || r2((op.o1?.[i] || 0) * (op.o2?.[j] || 0)) };
 });
 export const filled = op => slotsOf(op).filter(s => s.m && s.s > 0);
-const isFb = op => op.bt === "freebet";
-export const cost = (op, s) => isFb(op) ? 0 : s.s;
+/* Chaque joueur peut miser sur une autre plateforme que celle de l'opération, avec les conditions de celle-ci (op.off) */
+export const platOf = (op, s) => s.p || op.p;
+export const term = (op, s) => s.p && s.p !== op.p && op.off?.[s.p] || op;
+export const platsOf = op => [...new Set([op.p, ...slotsOf(op).filter(s => s.m).map(s => platOf(op, s))])].filter(Boolean);
+const isFb = (op, s) => term(op, s).bt === "freebet";
+export const cost = (op, s) => isFb(op, s) ? 0 : s.s;
 
 /* Ce que le compte d'un joueur reçoit si la combinaison r sort ("void" = opération annulée) */
 export function payout(op, s, r) {
-  if (r === "void") return { cash: cost(op, s), fb: isFb(op) ? s.s : 0 };
+  const T = term(op, s), fbt = T.bt === "freebet";
+  if (r === "void") return { cash: cost(op, s), fb: fbt ? s.s : 0 };
   const won = s.k === r;
-  const win = won ? (isFb(op) ? s.s * (s.o - 1) : s.s * s.o) : 0;
-  const ref = op.bt === "refund" && (!won || op.rw) ? Math.min(s.s * (op.rp ?? 100) / 100, op.rm || Infinity) : 0;
-  return { cash: r2(win + (op.rc === "cash" ? ref : 0)), fb: r2(op.rc === "cash" ? 0 : ref) };
+  const win = won ? (fbt ? s.s * (s.o - 1) : s.s * s.o) : 0;
+  const ref = T.bt === "refund" && (!won || T.rw) ? Math.min(s.s * (T.rp ?? 100) / 100, T.rm || Infinity) : 0;
+  return { cash: r2(win + (T.rc === "cash" ? ref : 0)), fb: r2(T.rc === "cash" ? 0 : ref) };
 }
 /* Bilan prévu pour la liste si la combinaison r sort, tous les paris étant placés */
 export function scenario(op, r) {
@@ -41,8 +46,8 @@ export function forecast(op, conv = 0.65) {
 }
 /* Mises qui égalisent le bilan des 9 combinaisons, la plus haute valant max */
 export function balanced(op, max, conv = 0.65) {
-  const lam = isFb(op) ? 1 : op.bt === "refund" && !op.rw ? (op.rp ?? 100) / 100 * (op.rc === "cash" ? 1 : conv) : 0;
-  const w = slotsOf(op).map(s => s.o > lam ? 1 / (s.o - lam) : 0), M = Math.max(...w);
+  const lam = s => { const T = term(op, s); return T.bt === "freebet" ? 1 : T.bt === "refund" && !T.rw ? (T.rp ?? 100) / 100 * (T.rc === "cash" ? 1 : conv) : 0; };
+  const w = slotsOf(op).map(s => s.o > lam(s) ? 1 / (s.o - lam(s)) : 0), M = Math.max(...w);
   return w.map(x => M ? Math.round(max * x / M) : 0);
 }
 export const resK = op => op.res === "void" ? "void" : Array.isArray(op.res) ? op.res[0] * 3 + op.res[1] : null;
@@ -70,16 +75,17 @@ export function freebets(entries, today = day()) {
   const g = [];
   for (const e of entries) {
     if (e.k === "fb") g.push({ m: e.m, p: e.p, v: +e.v || 0, exp: e.exp || "", id: e.id, manual: true });
-    if (e.k === "op" && e.bt === "refund") for (const s of filled(e)) {
+    if (e.k === "op") for (const s of filled(e)) {
       const x = slotState(e, s);
-      if (x.fb) g.push({ m: s.m, p: e.p, v: x.fb, exp: e.resd && e.fx ? addDays(e.resd, +e.fx) : "", op: e.id });
+      if (x.fb) g.push({ m: s.m, p: platOf(e, s), v: x.fb, exp: e.resd && +term(e, s).fx ? addDays(e.resd, +term(e, s).fx) : "", op: e.id });
     }
   }
   g.sort((a, b) => (a.exp || "9") < (b.exp || "9") ? -1 : 1);
-  for (const e of entries) if (e.k === "op" && e.bt === "freebet" && e.res !== "void") for (const s of filled(e)) {
+  for (const e of entries) if (e.k === "op" && e.res !== "void") for (const s of filled(e)) {
+    if (!isFb(e, s)) continue;
     if (resK(e) !== null && !s.pl) continue;
     let u = s.s;
-    for (const x of g) if (u > 0 && key(x.m) === key(s.m) && x.p === e.p) { const t = Math.min(u, x.v); x.v = r2(x.v - t); u = r2(u - t); }
+    for (const x of g) if (u > 0 && key(x.m) === key(s.m) && x.p === platOf(e, s)) { const t = Math.min(u, x.v); x.v = r2(x.v - t); u = r2(u - t); }
   }
   return g.filter(x => x.v > 0).map(x => ({ ...x, late: !!x.exp && x.exp < today }));
 }
@@ -104,8 +110,8 @@ export function ledger(S) {
     else if (e.k === "adv") { if (free.has(e.id)) add(e.d, +e.v, e.v < 0 ? "Virement paris à rattacher" : "Retour de paris à rattacher", e.m, "bet"); }
     else if (e.k === "debt") { if (e.ok) add(e.okd || e.d, +e.v, "Réglé : " + (e.n || "dette"), e.m, "debt"); }
     else if (e.k === "op") for (const s of filled(e)) {
-      if (s.av) add(s.avd || e.d, -cost(e, s), "Avance " + e.p, s.m, "bet");
-      if (+s.bk) add(s.bkd || e.resd || e.d, +s.bk, "Retour " + e.p, s.m, "bet");
+      if (s.av) add(s.avd || e.d, -cost(e, s), "Avance " + platOf(e, s), s.m, "bet");
+      if (+s.bk) add(s.bkd || e.resd || e.d, +s.bk, "Retour " + platOf(e, s), s.m, "bet");
     }
     else if (!e.k && e.st === "recu") add(e.recd || e.d, +e.amt, e.c === "bank" ? "Parrainage " + (e.p || "") : e.p || String(e.c).replace(/^x:/, "").replace(/^bet$/, "Paris (ancienne saisie)"), e.m, "rev");
   }
@@ -123,7 +129,7 @@ export function debts(S) {
   for (const e of S.entries) {
     if (e.k === "op") for (const s of filled(e)) {
       const x = slotState(e, s).debt;
-      if (Math.abs(x) >= .005) L.push({ m: s.m, v: x, t: (x > 0 ? "Retour à faire, " : "Mise avancée par le joueur, ") + e.p, ref: { t: "slot", id: e.id, k: s.k } });
+      if (Math.abs(x) >= .005) L.push({ m: s.m, v: x, t: (x > 0 ? "Retour à faire, " : "Mise avancée par le joueur, ") + platOf(e, s), ref: { t: "slot", id: e.id, k: s.k } });
     }
     else if (e.k === "debt" && !e.ok) L.push({ m: e.m, v: +e.v, t: e.n || "Dette", ref: { t: "debt", id: e.id } });
     else if (!e.k && e.c === "bank" && stepOf(e) === "paid") L.push({ m: e.m, v: +e.amt, t: "Prime " + (e.p || "banque") + " à reverser", ref: { t: "bank", id: e.id } });
@@ -133,3 +139,6 @@ export function debts(S) {
   for (const l of L) { const o = by[key(l.m)] ||= { m: l.m, v: 0, lines: [] }; o.v = r2(o.v + l.v); o.lines.push(l); }
   return Object.values(by).sort((a, b) => b.v - a.v);
 }
+
+/* Nombre de groupes de n joueurs différents qu'on peut former avec les bonus restants (left = bonus restants par joueur) */
+export function groupsLeft(left, n = 9) { let t = 0; while (left.reduce((a, x) => a + Math.min(x, t + 1), 0) >= n * (t + 1)) t++; return t; }
