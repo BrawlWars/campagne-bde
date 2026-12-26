@@ -15,16 +15,14 @@
 <body>
 <div id="gate" hidden>
   <h1>Trésorerie BDE</h1>
-  <p class="mut">Le code d'équipe est le même que dans l'ancienne appli : tes données sont conservées.</p>
   <form id="gf">
-    <label>Code d'équipe (8 caractères minimum)<input id="code" type="password" autocomplete="off"></label>
-    <label>Ton prénom<input id="me" autocomplete="off"></label>
-    <button class="b pri">Entrer</button>
-    <p class="neg" id="gerr"></p>
+    <label>E-mail<input id="mail" type="email" autocomplete="username"></label>
+    <label>Mot de passe<input id="pw" type="password" autocomplete="current-password"></label>
+    <button class="b pri">Se connecter</button>
+    <p id="gerr" role="status"></p>
   </form>
-  <button class="link" id="g-buy">Saisir un achat sans code</button><br>
-  <button class="link" id="g-demo">Essayer avec des données fictives</button><br>
-  <button class="link" id="g-adm">Accès admin</button>
+  <button class="link" id="g-reset">Mot de passe oublié</button><br>
+  <button class="link" id="g-demo">Essayer avec des données fictives</button>
 </div>
 <div id="app" hidden>
   <nav id="nav" aria-label="Rubriques"></nav>

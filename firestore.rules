@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Les deux seules personnes qui ont accès au panel (adresses en minuscules)
+    function tresorerie() {
+      return request.auth != null
+        && request.auth.token.email in ['TON_EMAIL', 'EMAIL_VICE_TRESORIER'];
+    }
+
+    // Panel de trésorerie
+    match /teams/{equipe}/{document=**} { allow read, write: if tresorerie(); }
+    match /{chemin=**}/entries/{id}     { allow read: if tresorerie(); }
+    match /purchases/{id}               { allow read, write: if tresorerie(); }
+    match /buyTypes/{id}                { allow read, write: if tresorerie(); }
+
+    // Boutique : les clients commandent sans compte
+    match /boutique/main                { allow get, create, update: if request.auth != null; }
+  }
+}
