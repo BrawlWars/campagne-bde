@@ -55,7 +55,7 @@ export function demoStore() {
 }
 
 function demoData() {
-  const t = day(), d = n => addDays(t, n), N = ["Léa", "Hugo", "Inès", "Tom", "Sarah", "Louis", "Emma", "Nathan", "Chloé", "Paul", "Manon", "Adam", "Jules"];
+  const t = day(), d = n => addDays(t, n), N = ["Léa", "Hugo", "Inès", "Tom", "Sarah", "Louis", "Emma", "Nathan", "Chloé", "Paul", "Manon", "Adam"];
   let ts = 1; const e = [], add = x => { e.push({ id: "d" + ts, ts: ts++, ...x }); };
   const slots = (ms, st, f = () => ({})) => Object.fromEntries(st.map((s, k) => [k, { m: ms[k], s, ...f(k, s) }]));
   add({ id: "cfg", k: "cfg", open: 850, opend: d(-32), goal: 3000, conv: 65, bud: { Alcool: 600, Snacks: 250, Goodies: 400 } });
@@ -77,7 +77,7 @@ function demoData() {
   const P = (o, i) => ({ id: "p" + i, ts: i, ...o });
   return {
     entries: e, banks: [], platforms: [], categories: [], buyTypes: [{ id: "b1", name: "Snacks" }, { id: "b2", name: "Goodies" }],
-    members: N.map((name, i) => ({ id: "m" + i, name, adult: i !== 12, acc: { Winamax: "ok", Betclic: i < 10 ? "ok" : "open", Unibet: i > 2 ? "ok" : "" } })),
+    members: N.map((name, i) => ({ id: "m" + i, name, acc: { Winamax: "ok", Betclic: i < 10 ? "ok" : "open", Unibet: i > 2 ? "ok" : "" } })),
     purchases: [P({ m: "Hugo", t: "Snacks", q: 12, amt: 64.3, d: d(-14), pay: "caisse" }, 1), P({ m: "Chloé", t: "Goodies", q: 50, amt: 135, d: d(-10), pay: "perso", n: "Autocollants" }, 2), P({ m: "Louis", t: "Alcool", q: 6, amt: 72, d: d(-6) }, 3)]
   };
 }

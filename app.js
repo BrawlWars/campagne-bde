@@ -35,7 +35,7 @@ const names = k => uniq([...DEF[k], ...S[k].map(x => x.name)]);
 const cats = () => uniq([...names("categories"), ...revs().filter(e => /^x:/.test(e.c)).map(e => e.c.slice(2))]);
 const catName = c => c === "bank" ? "Parrainages bancaires" : c === "bet" ? "Paris sportifs" : String(c || "Autre").replace(/^x:/, "");
 const people = () => uniq([...S.members.map(m => m.name), ...S.entries.map(e => e.k && e.k !== "debt" && e.k !== "mv" ? "" : e.m), ...S.purchases.map(p => p.m)]).sort((a, b) => a.localeCompare(b, "fr"));
-const adults = () => S.members.filter(m => m.adult).map(m => m.name).sort((a, b) => a.localeCompare(b, "fr"));
+const players = () => S.members.map(m => m.name).sort((a, b) => a.localeCompare(b, "fr"));
 const member = n => S.members.find(m => C.key(m.name) === C.key(n));
 const bonusUsed = (n, p, skip) => S.entries.some(e => e.k === "op" && e.id !== skip && e.p === p && e.bt === "refund" && e.res !== "void" && C.filled(e).some(s => C.key(s.m) === C.key(n)));
 const STAGE = { prep: ["À placer", "warn"], live: ["En jeu", "ac"], result: ["Résultat à saisir", "bad"], back: ["Retours à récupérer", "warn"], done: ["Clôturée", "ok"] };
@@ -114,12 +114,12 @@ function fDebt(e = {}) {
   form("Dette", [who(e.m), { id: "s", l: "Sens", opts: [["1", "Doit de l'argent à la liste"], ["-1", "La liste lui doit de l'argent"]], v: e.v < 0 ? "-1" : "1" }, { id: "v", l: "Montant (€)", type: "num", v: e.v == null ? null : Math.abs(e.v), req: 1 }, { id: "n", l: "Motif", v: e.n, ph: "Ex. : cotisation", req: 1 }],
     ({ s, ...o }) => { o.v = Math.abs(o.v) * s; e.id ? patch("entries", e.id, o) : add("entries", { k: "debt", ...o }); }, e.id && (() => del("entries", e.id)));
 }
-function fFb() { form("Ajouter un freebet", [{ id: "m", l: "Joueur", opts: adults(), ph: "Choisir…", req: 1 }, { id: "p", l: "Plateforme", opts: names("platforms"), ph: "Choisir…", req: 1 }, { id: "v", l: "Montant (€)", type: "num", req: 1 }, { id: "exp", l: "Expire le", type: "date" }], o => add("entries", { k: "fb", ...o })); }
+function fFb() { form("Ajouter un freebet", [{ id: "m", l: "Joueur", opts: players(), ph: "Choisir…", req: 1 }, { id: "p", l: "Plateforme", opts: names("platforms"), ph: "Choisir…", req: 1 }, { id: "v", l: "Montant (€)", type: "num", req: 1 }, { id: "exp", l: "Expire le", type: "date" }], o => add("entries", { k: "fb", ...o })); }
 function fGrp(g = {}) {
-  const A = adults(); if (!A.length) return toast("Ajoute d'abord des membres majeurs dans Équipe");
+  const A = players(); if (!A.length) return toast("Ajoute d'abord des membres dans Équipe");
   const d = dlg(`<h2>${g.id ? "Modifier le groupe" : "Nouveau groupe"}</h2><div class="f"><label>Nom<input id="gn" value="${esc(g.n || "Groupe " + String.fromCharCode(65 + S.entries.filter(e => e.k === "grp").length))}"></label><p class="mut" id="gc"></p>${A.map(n => `<label class="ch"><input type="checkbox" value="${esc(n)}"${(g.ms || []).some(x => C.key(x) === C.key(n)) ? " checked" : ""}>${esc(n)}</label>`).join("")}</div>`,
     (g.id ? `<button class="b del" id="gd">Supprimer</button>` : "") + `<button class="b" data-a="close">Annuler</button><button class="b pri" id="gs">Enregistrer</button>`);
-  const ms = () => $$("input:checked", d).map(x => x.value), up = () => { $("#gc").textContent = `${ms().length} sur 9 joueurs (membres majeurs uniquement)`; $("#gs").disabled = !ms().length || ms().length > 9; };
+  const ms = () => $$("input:checked", d).map(x => x.value), up = () => { $("#gc").textContent = `${ms().length} sur 9 joueurs`; $("#gs").disabled = !ms().length || ms().length > 9; };
   $$("input[type=checkbox]", d).forEach(x => x.onchange = up); up();
   if (g.id) $("#gd").onclick = () => { d.close(); del("entries", g.id); };
   $("#gs").onclick = () => { const o = { n: $("#gn").value.trim() || "Groupe", ms: ms() }; g.id ? patch("entries", g.id, o) : add("entries", { k: "grp", ...o }); d.close(); };
@@ -138,7 +138,7 @@ function fImport() {
     const R = o.x.split(/\r?\n/).filter(l => l.trim()).map(l => l.split(/\t|;/).map(c => c.trim())), out = [], ko = [];
     R.forEach((c, i) => {
       let r;
-      if (o.t === "members") { if (!(i === 0 && /^(pr[ée]nom|nom)/i.test(c[0])) && !member(c[0]) && !out.some(x => C.key(x[1].name) === C.key(c[0]))) out.push(["members", { name: c[0], adult: false, acc: {} }]); return; }
+      if (o.t === "members") { if (!(i === 0 && /^(pr[ée]nom|nom)/i.test(c[0])) && !member(c[0]) && !out.some(x => C.key(x[1].name) === C.key(c[0]))) out.push(["members", { name: c[0], acc: {} }]); return; }
       const d = dt(c[0]), st = o.ok ? "recu" : "att";
       if (o.t === "rev") r = { c: "x:" + (c[2] || "Autre"), m: c[1], p: "", amt: C.num(c[3]), n: c[4] || "", d, st };
       if (o.t === "bank") r = { c: "bank", m: c[1], sp: c[2] || "", p: c[3], amt: C.num(c[4]), d, st, step: o.ok ? "done" : "open" };
@@ -212,8 +212,8 @@ P.paris = () => {
   }
   if (t === "groupes") { const G = S.entries.filter(e => e.k === "grp"); return H + sec("Groupes de 9", G.length ? G.map(g => `<button class="li" data-a="grp:${g.id}"><span class="g"><b>${esc(g.n)}</b><small>${esc(g.ms.join(", "))}</small></span>${tag(g.ms.length + " sur 9", g.ms.length === 9 ? "ok" : "warn")}</button>`).join("") : none("Crée un groupe pour répartir les combinaisons en un clic."), btn("grp:", "Nouveau groupe", "sm")); }
   if (t === "comptes") {
-    const pl = names("platforms"), M = S.members.filter(m => m.adult).sort((a, b) => a.name.localeCompare(b.name, "fr"));
-    return H + sec("Qui a un compte où", M.length ? `<p class="mut" style="padding:10px 0">Chacun joue sur son propre compte. « Bonus utilisé » apparaît dès que le joueur est placé dans une opération avec pari remboursé.</p><div class="scroll"><table><tr><th class="name">Joueur</th>${pl.map(p => `<th>${esc(p)}</th>`).join("")}</tr>${M.map(m => `<tr><td class="name"><b>${esc(m.name)}</b></td>${pl.map(p => `<td>${bonusUsed(m.name, p) ? tag("Bonus utilisé", "ac") : `<select data-acc="${m.id}" data-p="${esc(p)}" aria-label="${esc(m.name + ", " + p)}">${opt([["", "Pas de compte"], ["open", "À vérifier"], ["ok", "Vérifié"], ["used", "Bonus utilisé"]], m.acc?.[p] || "")}</select>`}</td>`).join("")}</tr>`).join("")}</table></div>` : none("Ajoute les membres dans Équipe et indique qui est majeur."));
+    const pl = names("platforms"), M = [...S.members].sort((a, b) => a.name.localeCompare(b.name, "fr"));
+    return H + sec("Qui a un compte où", M.length ? `<p class="mut" style="padding:10px 0">Chacun joue sur son propre compte. « Bonus utilisé » apparaît dès que le joueur est placé dans une opération avec pari remboursé.</p><div class="scroll"><table><tr><th class="name">Joueur</th>${pl.map(p => `<th>${esc(p)}</th>`).join("")}</tr>${M.map(m => `<tr><td class="name"><b>${esc(m.name)}</b></td>${pl.map(p => `<td>${bonusUsed(m.name, p) ? tag("Bonus utilisé", "ac") : `<select data-acc="${m.id}" data-p="${esc(p)}" aria-label="${esc(m.name + ", " + p)}">${opt([["", "Pas de compte"], ["open", "À vérifier"], ["ok", "Vérifié"], ["used", "Bonus utilisé"]], m.acc?.[p] || "")}</select>`}</td>`).join("")}</tr>`).join("")}</table></div>` : none("Ajoute les membres dans Équipe."));
   }
   if (t === "bilan") {
     const O = ops().filter(o => C.resK(o) !== null), sum = f => { const r = {}; O.forEach(o => { const s = C.opState(o); (r[f(o)] ||= { n: 0, v: 0 }).n++; r[f(o)].v += s.net; }); return Object.entries(r).sort((a, b) => b[1].v - a[1].v); };
@@ -256,7 +256,7 @@ function editor() {
     <div class="acts">${btn("edbal", "Équilibrer les mises", "pri")}${btn("edeq", "Mises égales")}${btn("edauto", "Proposer des joueurs")}${btn("edrot", "Décaler les joueurs")}</div>
     <div class="sum" id="es"></div><div id="ew"></div>
     <div class="er hh"><span>Issue</span><span>Joueur</span><span>Mise (€)</span><span>Cote</span><span class="o">Bilan liste</span></div>
-    ${C.slotsOf(ed).map(s => `<div class="er"><b class="cb">${C.L3[s.i]} et ${C.L3[s.j]}</b><select class="pl" data-e="slots.${s.k}.m" aria-label="Joueur">${opt(uniq([...adults(), s.m]), s.m, "Joueur…")}</select><input data-e="slots.${s.k}.s" inputmode="decimal" aria-label="Mise" value="${n(ed.slots[s.k].s)}"><input data-e="slots.${s.k}.o" inputmode="decimal" aria-label="Cote" value="${n(ed.slots[s.k].o)}"><span class="o" id="eo${s.k}"></span></div>`).join("")}
+    ${C.slotsOf(ed).map(s => `<div class="er"><b class="cb">${C.L3[s.i]} et ${C.L3[s.j]}</b><select class="pl" data-e="slots.${s.k}.m" aria-label="Joueur">${opt(uniq([...players(), s.m]), s.m, "Joueur…")}</select><input data-e="slots.${s.k}.s" inputmode="decimal" aria-label="Mise" value="${n(ed.slots[s.k].s)}"><input data-e="slots.${s.k}.o" inputmode="decimal" aria-label="Cote" value="${n(ed.slots[s.k].o)}"><span class="o" id="eo${s.k}"></span></div>`).join("")}
     <p class="mut" style="margin-top:12px">La cote d'une combinaison est le produit des deux cotes. Corrige-la si la plateforme affiche autre chose.</p>`;
 }
 const clean = () => { const e = structuredClone(ed), z = v => C.num(v) || 0; e.o1 = e.o1.map(z); e.o2 = e.o2.map(z); for (const k of ["rp", "rm", "fx"]) e[k] = z(e[k]); e.rw = !!e.rw; for (const k in e.slots) { const s = e.slots[k]; s.s = z(s.s); if (z(s.o) > 1) s.o = z(s.o); else delete s.o; if (!s.m) s.m = ""; } delete e.max; return e; };
@@ -309,7 +309,7 @@ P.dettes = () => {
 P.equipe = () => {
   const M = [...S.members].sort((a, b) => a.name.localeCompare(b.name, "fr")), list = (t, k) => sec(t, `<p style="padding:10px 0">${esc(DEF[k].join(", "))}</p>${S[k].filter(x => !DEF[k].includes(x.name)).map(x => `<div class="li"><span class="g">${esc(x.name)}</span><button class="b sm del" data-a="del:${k}:${x.id}">Supprimer</button></div>`).join("")}`, btn("item:" + k, "Ajouter", "sm"));
   return hd("Équipe et réglages", btn("import", "Coller depuis Excel") + btn("cfg", "Caisse et budgets", "pri")) + `<div class="two"><div>` +
-    sec(`Membres (${M.length})`, M.length ? `<p class="mut" style="padding:10px 0">Seuls les membres majeurs peuvent être placés dans une opération de paris.</p>` + M.map(m => `<div class="li"><span class="g"><b>${esc(m.name)}</b></span><button class="ck ${m.adult ? "on" : ""}" data-a="adult:${m.id}" aria-pressed="${!!m.adult}">${m.adult ? "Majeur" : "Majorité à confirmer"}</button><button class="b sm del" data-a="del:members:${m.id}">Supprimer</button></div>`).join("") : none("Ajoute les prénoms, séparés par des virgules."), btn("item:members", "Ajouter", "sm")) + `</div><div>` +
+    sec(`Membres (${M.length})`, M.length ? M.map(m => `<div class="li"><span class="g"><b>${esc(m.name)}</b></span><button class="b sm del" data-a="del:members:${m.id}">Supprimer</button></div>`).join("") : none("Ajoute les prénoms, séparés par des virgules."), btn("item:members", "Ajouter", "sm")) + `</div><div>` +
     list("Plateformes", "platforms") + list("Banques", "banks") + list("Catégories de revenus", "categories") + list("Types d'achat", "buyTypes") + sec("Cet appareil", `<p class="mut" style="padding:10px 0">${store.demo ? "Données fictives : rien n'est enregistré." : "Les données sont partagées avec tous ceux qui ont le code d'équipe."}</p>${DEMO ? "" : btn("out", store.demo ? "Quitter la démo" : "Changer de code")}`) + `</div></div>`;
 };
 P.achats = () => hd("Achats", btn("buy", "Nouvel achat", "pri") + btn("out", "Retour")) + sec("Historique", S.purchases.map(p => `<div class="li"><span class="g"><b>${esc(p.t)}</b><small>${fd(p.d)}, ${esc(p.m)}</small></span><span class="v">${eur(p.amt)}</span></div>`).join("") || none("Aucun achat."));
@@ -335,8 +335,7 @@ const A = {
   rev: id => fRev(id && en(id)), buy: id => fBuy(id && buy(id)), bank: id => fBank(id && en(id)), mv: id => fMv(id && en(id)), debt: id => fDebt(id && en(id)), grp: id => fGrp(id && en(id)), fb: fFb, cfg: fCfg, import: fImport, csv: exportCsv,
   undebt: id => patch("entries", id, { ok: false }), del, step: (id, s) => patch("entries", id, { step: s, st: C.STEPS.find(x => x[0] === s)[2], ...(s === "done" ? { recd: C.day() } : {}) }),
   payall: () => S.purchases.filter(p => !p.pay).forEach(p => patch("purchases", p.id, { pay: "caisse" })),
-  adult: id => patch("members", id, { adult: !S.members.find(m => m.id === id).adult }),
-  item: k => form("Ajouter", [{ id: "x", l: "Un ou plusieurs noms, séparés par des virgules", req: 1 }, ...(k === "members" ? [{ id: "a", type: "check", l: "Tous majeurs" }] : [])], o => uniq(o.x.split(/[,;\n]+/).map(x => x.trim())).filter(x => !(k === "members" ? S.members.map(m => m.name) : names(k)).some(y => C.key(y) === C.key(x))).forEach(name => run(store.add(k, k === "members" ? { name, adult: o.a, acc: {} } : { name })))),
+  item: k => form("Ajouter", [{ id: "x", l: "Un ou plusieurs noms, séparés par des virgules", req: 1 }], o => uniq(o.x.split(/[,;\n]+/).map(x => x.trim())).filter(x => !(k === "members" ? S.members.map(m => m.name) : names(k)).some(y => C.key(y) === C.key(x))).forEach(name => run(store.add(k, k === "members" ? { name, acc: {} } : { name })))),
   settle(m, j) { const d = C.debts(S).find(x => C.key(x.m) === m); if (!d) return; (j == null ? d.lines : [d.lines[j]]).reduce((p, l) => p.then(() => settle(l)), Promise.resolve()).then(() => toast("Réglé")); },
   op(id) { page = "paris"; openOp = id; ed = null; render(true); scrollTo(0, 0); }, back() { openOp = null; render(true); }, newop: () => openEditor(), edop: id => openEditor(op(id)),
   dup(id) { const o = structuredClone(op(id)); for (const k of ["id", "res", "resd", "ts", "by", "d", "amt", "st"]) delete o[k]; for (const k in o.slots) o.slots[k] = { m: o.slots[k].m, s: o.slots[k].s }; o.dt = ""; openEditor(o); },
@@ -352,7 +351,7 @@ const A = {
   edeq() { for (let k = 0; k < 9; k++) ed.slots[k].s = C.num(ed.max) || 0; render(true); },
   edauto() {
     if (!ed.p) return toast("Choisis d'abord la plateforme"); const fb = C.freebets(S.entries);
-    const L = adults().filter(n => ed.bt === "freebet" ? fb.some(f => !f.late && f.p === ed.p && C.key(f.m) === C.key(n)) : member(n).acc?.[ed.p] === "ok" && (ed.bt !== "refund" || !bonusUsed(n, ed.p, ed.id)));
+    const L = players().filter(n => ed.bt === "freebet" ? fb.some(f => !f.late && f.p === ed.p && C.key(f.m) === C.key(n)) : member(n).acc?.[ed.p] === "ok" && (ed.bt !== "refund" || !bonusUsed(n, ed.p, ed.id)));
     for (let k = 0; k < 9; k++) ed.slots[k].m = L[k] || ""; render(true); toast(L.length < 9 ? `Seulement ${L.length} joueur(s) disponible(s) sur ${ed.p}` : "9 joueurs proposés");
   },
   edrot() { const m = Array.from({ length: 9 }, (_, k) => ed.slots[k].m || ""); for (let k = 0; k < 9; k++) ed.slots[k].m = m[(k + 8) % 9]; render(true); },
