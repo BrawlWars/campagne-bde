@@ -49,3 +49,4 @@ dialog{border:0;border-radius:14px;padding:20px;width:min(520px,calc(100vw - 24p
 details{border-bottom:1px solid var(--line)}summary{padding:13px 0;font-weight:700;cursor:pointer}
 @media(max-width:600px){.bar{grid-template-columns:1fr auto;gap:4px 10px}.bar div{grid-column:1/-1;grid-row:2;background:var(--soft);border-radius:0 4px 4px 0}}
 .offer{border-top:1px solid var(--line);padding-top:12px}.offer h3{font-size:1rem;margin:0}.offer .fs{margin:8px 0 14px}.a-can{color:var(--ac)}.a-ok{color:var(--ok)}.a-used,.a-no{color:var(--mut)}
+.grid .c div+div{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}select.cb{padding:8px 4px}

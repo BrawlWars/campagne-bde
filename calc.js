@@ -1,5 +1,6 @@
 /* Moteur de calcul : aucune dépendance, aucun accès à l'écran ni à Firebase.
-   Une opération de paris = 2 matchs en 1N2, soit 9 combinaisons, une par joueur. */
+   Une opération de paris = 2 matchs en 1N2, soit 9 combinaisons.
+   Places 0 à 8 : une par combinaison. Places 9 et plus : joueurs en renfort, sur la combinaison notée dans c. */
 export const L3 = ["1", "N", "2"];
 export const r2 = n => Math.round((+n || 0) * 100) / 100;
 export const num = v => parseFloat(String(v ?? "").replace(/[\s€]/g, "").replace(",", "."));
@@ -10,11 +11,13 @@ export const day = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 
 export const addDays = (s, n) => { const [y, m, d] = s.split("-").map(Number); return day(new Date(y, m - 1, d + n)); };
 
 /* ---------- opérations de paris ---------- */
-export const slotsOf = op => Array.from({ length: 9 }, (_, k) => {
-  const s = (op.slots || {})[k] || {}, [i, j] = ij(k);
-  return { ...s, k, i, j, s: +s.s || 0, o: +s.o || r2((op.o1?.[i] || 0) * (op.o2?.[j] || 0)) };
+export const slotsOf = op => [0, 1, 2, 3, 4, 5, 6, 7, 8, ...Object.keys(op.slots || {}).map(Number).filter(k => k > 8).sort((a, b) => a - b)].map(k => {
+  const s = (op.slots || {})[k] || {}, c = k < 9 ? k : +s.c || 0, [i, j] = ij(c);
+  return { ...s, k, c, i, j, s: +s.s || 0, o: +s.o || r2((op.o1?.[i] || 0) * (op.o2?.[j] || 0)) };
 });
+export const slotAt = (op, k) => slotsOf(op).find(s => s.k === +k);
 export const filled = op => slotsOf(op).filter(s => s.m && s.s > 0);
+export const missing = op => 9 - new Set(filled(op).map(s => s.c)).size;
 /* Chaque joueur peut miser sur une autre plateforme que celle de l'opération, avec les conditions de celle-ci (op.off) */
 export const platOf = (op, s) => s.p || op.p;
 export const term = (op, s) => s.p && s.p !== op.p && op.off?.[s.p] || op;
@@ -26,7 +29,7 @@ export const cost = (op, s) => isFb(op, s) ? 0 : s.s;
 export function payout(op, s, r) {
   const T = term(op, s), fbt = T.bt === "freebet";
   if (r === "void") return { cash: cost(op, s), fb: fbt ? s.s : 0 };
-  const won = s.k === r;
+  const won = s.c === r;
   const win = won ? (fbt ? s.s * (s.o - 1) : s.s * s.o) : 0;
   const ref = T.bt === "refund" && (!won || T.rw) ? Math.min(s.s * (T.rp ?? 100) / 100, T.rm || Infinity) : 0;
   return { cash: r2(win + (T.rc === "cash" ? ref : 0)), fb: r2(T.rc === "cash" ? 0 : ref) };
@@ -38,16 +41,17 @@ export function scenario(op, r) {
   return { cash: r2(cash), fb: r2(fb) };
 }
 export function forecast(op, conv = 0.65) {
-  const all = slotsOf(op), rows = all.map(s => { const x = scenario(op, s.k); return { ...x, est: r2(x.cash + x.fb * conv) }; });
+  const all = slotsOf(op).slice(0, 9), rows = all.map(s => { const x = scenario(op, s.k); return { ...x, est: r2(x.cash + x.fb * conv) }; });
   const w = all.map(s => s.o > 0 ? 1 / s.o : 0), W = w.reduce((a, b) => a + b, 0);
   const est = rows.map(x => x.est);
   return { rows, out: r2(filled(op).reduce((a, s) => a + cost(op, s), 0)), min: Math.min(...est), max: Math.max(...est),
     avg: W ? r2(rows.reduce((a, x, k) => a + x.est * w[k], 0) / W) : 0 };
 }
-/* Mises qui égalisent le bilan des 9 combinaisons, la plus haute valant max */
+/* Mises qui égalisent le bilan des 9 combinaisons, la plus haute valant max. À plusieurs sur une combinaison, la mise est partagée. */
 export function balanced(op, max, conv = 0.65) {
   const lam = s => { const T = term(op, s); return T.bt === "freebet" ? 1 : T.bt === "refund" && !T.rw ? (T.rp ?? 100) / 100 * (T.rc === "cash" ? 1 : conv) : 0; };
-  const w = slotsOf(op).map(s => s.o > lam(s) ? 1 / (s.o - lam(s)) : 0), M = Math.max(...w);
+  const all = slotsOf(op), many = s => all.filter(x => x.c === s.c && x.m).length || 1;
+  const w = all.map(s => s.o > lam(s) ? 1 / (s.o - lam(s)) / many(s) : 0), M = Math.max(...w);
   return w.map(x => M ? Math.round(max * x / M) : 0);
 }
 export const resK = op => op.res === "void" ? "void" : Array.isArray(op.res) ? op.res[0] * 3 + op.res[1] : null;
@@ -66,7 +70,7 @@ export function opState(op, now = new Date()) {
   let stage;
   if (r !== null) stage = st.every(x => Math.abs(x.debt) < .005) ? "done" : "back";
   else if (op.dt && new Date(op.dt).getTime() + 2 * 36e5 < now.getTime()) stage = "result";
-  else stage = f.length === 9 && f.every(s => s.pl) ? "live" : "prep";
+  else stage = !missing(op) && f.every(s => s.pl) ? "live" : "prep";
   return { stage, net, n: f.length, held: r2(st.reduce((a, x) => a + x.held, 0)), fb: r2(st.reduce((a, x) => a + x.fb, 0)) };
 }
 
