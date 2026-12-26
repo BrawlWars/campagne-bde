@@ -123,10 +123,10 @@ export function ledger(S) {
   for (const e of S.entries) {
     if (e.k === "cfg") add(e.opend, +e.open, "Solde de départ", "", "open");
     else if (e.k === "mv") add(e.d, +e.v, e.n || "Mouvement", e.m, "mv");
-    else if (e.k === "adv") { if (free.has(e.id)) add(e.d, +e.v, e.v < 0 ? "Virement paris à rattacher" : "Retour de paris à rattacher", e.m, "bet"); }
+    else if (e.k === "adv") { if (free.has(e.id)) add(e.d, +e.v, e.v < 0 ? "Virement paris à rattacher" : "Retour de paris à rattacher", e.to || e.m, "bet"); }
     else if (e.k === "debt") { if (e.ok) add(e.okd || e.d, +e.v, "Réglé : " + (e.n || "dette"), e.m, "debt"); }
     else if (e.k === "op") for (const s of filled(e)) {
-      if (s.av) add(s.avd || e.d, -sentOf(e, s), "Avance " + platOf(e, s), s.m, "bet");
+      if (s.av) add(s.avd || e.d, -sentOf(e, s), "Avance " + platOf(e, s) + (s.to ? " pour " + s.m : ""), s.to || s.m, "bet");
       if (+s.bk) add(s.bkd || e.resd || e.d, +s.bk, "Retour " + platOf(e, s), s.m, "bet");
     }
     else if (!e.k && e.st === "recu") add(e.recd || e.d, +e.amt, e.c === "bank" ? "Parrainage " + (e.p || "") : e.p || String(e.c).replace(/^x:/, "").replace(/^bet$/, "Paris (ancienne saisie)"), e.m, "rev");
@@ -145,7 +145,7 @@ export function debts(S) {
   for (const e of S.entries) {
     if (e.k === "op") for (const s of filled(e)) {
       const x = slotState(e, s).debt;
-      if (Math.abs(x) >= .005) L.push({ m: s.m, v: x, t: (x > 0 ? "Retour à faire, " : "Mise avancée par le joueur, ") + platOf(e, s), ref: { t: "slot", id: e.id, k: s.k } });
+      if (Math.abs(x) >= .005) L.push({ m: s.m, v: x, t: (x > 0 ? "Retour à faire, " : "Mise avancée par le joueur, ") + platOf(e, s) + (s.to ? ", avance versée à " + s.to : ""), ref: { t: "slot", id: e.id, k: s.k } });
     }
     else if (e.k === "debt" && !e.ok) L.push({ m: e.m, v: +e.v, t: e.n || "Dette", ref: { t: "debt", id: e.id } });
     else if (!e.k && e.c === "bank" && stepOf(e) === "paid") L.push({ m: e.m, v: +e.amt, t: "Prime " + (e.p || "banque") + " à reverser", ref: { t: "bank", id: e.id } });
